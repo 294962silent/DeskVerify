@@ -10,7 +10,8 @@ public record KnowledgeSearchResponse(
         List<HitResponse> hits,
         List<CitationResponse> citations,
         List<String> degradedModes,
-        long latencyMs
+        long latencyMs,
+        boolean cacheHit
 ) {
     public static KnowledgeSearchResponse from(KnowledgeRetrievalResult result) {
         return new KnowledgeSearchResponse(
@@ -18,7 +19,8 @@ public record KnowledgeSearchResponse(
                 result.hits().stream().map(HitResponse::from).toList(),
                 result.citations().stream().map(CitationResponse::from).toList(),
                 result.degradedModes(),
-                result.latencyMs());
+                result.latencyMs(),
+                result.cacheHit());
     }
 
     public record HitResponse(

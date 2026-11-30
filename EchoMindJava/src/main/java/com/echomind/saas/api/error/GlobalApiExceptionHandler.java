@@ -3,6 +3,8 @@ package com.echomind.saas.api.error;
 import com.echomind.saas.identity.application.TenantAccessDeniedException;
 import com.echomind.saas.platform.idempotency.IdempotencyConflictException;
 import com.echomind.saas.rag.application.EmbeddingUnavailableException;
+import com.echomind.saas.ratelimit.RateLimitDecision;
+import com.echomind.saas.ratelimit.RateLimitExceededException;
 import com.echomind.saas.ticket.application.IdempotencyInProgressException;
 import com.echomind.saas.ticket.application.TicketConflictException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -82,6 +84,33 @@ public final class GlobalApiExceptionHandler {
                 "embedding model unavailable",
                 request,
                 true);
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    ResponseEntity<ApiErrorResponse> rateLimited(
+            RateLimitExceededException exception,
+            HttpServletRequest request) {
+        RateLimitDecision decision = exception.decision();
+        long retryAfterSeconds = Math.max(1, decision.retryAfterSeconds());
+        LOGGER.info("rate_limit_rejected endpoint={} requestId={}",
+                exception.endpoint().key(), requestId(request));
+
+        ResponseEntity.BodyBuilder response = ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", Long.toString(retryAfterSeconds))
+                .header("X-RateLimit-Limit", Long.toString(decision.limit()))
+                .header("X-RateLimit-Remaining", "0")
+                .header("X-RateLimit-Reset", Long.toString(retryAfterSeconds));
+        if (decision.degraded()) {
+            response.header("X-RateLimit-Degraded", "true");
+        }
+        return response
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiErrorResponse(
+                        ErrorCode.RATE_LIMITED.name(),
+                        "rate limit exceeded",
+                        requestId(request),
+                        true));
     }
 
     @ExceptionHandler({

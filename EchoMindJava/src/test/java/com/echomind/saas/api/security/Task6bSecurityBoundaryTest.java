@@ -146,7 +146,7 @@ class Task6bSecurityBoundaryTest {
     void stubChatDependencies() {
         when(memoryManager.getContext(anyString(), anyString(), anyString()))
                 .thenReturn(new MemoryContext(List.of(), List.of(), Map.of(), ""));
-        when(intentRecognizer.recognize(anyString(), any()))
+        when(intentRecognizer.recognize(anyString(), any(), anyString()))
                 .thenReturn(new IntentResult(
                         IntentCategory.GREETING,
                         1.0,

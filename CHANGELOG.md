@@ -2,6 +2,20 @@
 
 All notable changes to DeskVerify are documented in this file.
 
+## v0.1.5
+
+### Fixed
+
+- Authorized current-subscription chat requests read the actual simulated
+  commerce record without a provider key and distinguish the current billing
+  period end from an actual charge date.
+- Mixed technical and billing requests run both specialist agents even when
+  the model is unavailable. Ordinary ambiguous requests still ask for clarification.
+- A rejected draft is not returned or saved to conversation history.
+  When the verifier explicitly requires escalation, the existing authorized
+  ticket flow queues the request and replays the same ticket within its
+  24-hour idempotency window, including overlapping requests.
+
 ## v0.1.4
 
 ### Fixed

@@ -118,7 +118,7 @@ $global:LASTEXITCODE = 0
             Assert-Test (($trace -join ",") -ceq $expected) "unexpected bootstrap steps"
             Assert-Test (Test-Path -LiteralPath (Join-Path $case ".deskverify/demo-token.txt")) "did not write demo state"
             $saved = Read-DotEnv -Path $envFile
-            Assert-Test ($saved["DESKVERIFY_VERSION"] -ceq "0.1.4") "did not set the current release version"
+            Assert-Test ($saved["DESKVERIFY_VERSION"] -ceq "0.1.5") "did not set the current release version"
             foreach ($field in $critical.Keys) {
                 Assert-Test (-not [string]::IsNullOrWhiteSpace($saved[$field])) "did not supply a required setting: $field"
                 if ($InitialEnv) {

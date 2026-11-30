@@ -59,9 +59,11 @@ public class JdbcIdempotencyRepository implements IdempotencyRepository {
                 return Optional.of(attemptToken);
             }
 
+            // A locking read sees the committed row even if this transaction has an older snapshot.
             List<String> hashes = jdbc.queryForList("""
                     select request_hash from idempotency_record
                     where tenant_id = ? and idempotency_key = ?
+                    for share
                     """, String.class, tenantId.value(), key);
             if (hashes.isEmpty()) {
                 throw duplicate;
@@ -106,6 +108,7 @@ public class JdbcIdempotencyRepository implements IdempotencyRepository {
                   and response_json is not null
                   and completed_at is not null
                   and expires_at > current_timestamp(6)
+                for share
                 """, (result, row) -> new IdempotencyReplay(
                         result.getString("response_json"),
                         result.getTimestamp("completed_at").toInstant()),

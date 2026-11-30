@@ -1,6 +1,8 @@
 package com.echomind.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -31,6 +33,7 @@ import com.echomind.saas.identity.domain.TenantId;
 import com.echomind.saas.identity.domain.UserId;
 import com.echomind.saas.identity.security.ActorScopeAuthentication;
 import com.echomind.saas.rag.application.KnowledgeRetrieval;
+import com.echomind.saas.rag.domain.KnowledgeRetrievalResult;
 import com.echomind.saas.support.application.ChatSupportActions;
 import com.echomind.saas.ticket.application.TicketCommands;
 import com.echomind.skill.SkillManager;
@@ -167,8 +170,11 @@ class NativeDeepSeekSupportChatTest {
         MemoryManager memory = mock(MemoryManager.class);
         when(memory.getContext(anyString(), anyString(), anyString()))
                 .thenReturn(new MemoryContext(List.of(), List.of(), Map.of(), ""));
+        var retrieval = mock(KnowledgeRetrieval.class);
+        when(retrieval.search(anyString(), anyInt(), any())).thenAnswer(invocation ->
+                new KnowledgeRetrievalResult(invocation.getArgument(0), List.of(), List.of(), List.of(), 0));
         return new EchoMindController(router, recognizer, memory,
-                mock(KnowledgeToolManager.class), mock(KnowledgeRetrieval.class),
+                mock(KnowledgeToolManager.class), retrieval,
                 mock(KnowledgeBaseService.class), new AnswerVerifier(gateway, JSON),
                 mock(PerformanceMonitor.class), mock(EndToEndEvaluator.class),
                 mock(EvaluationJobService.class), mock(SkillManager.class), JSON,

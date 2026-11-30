@@ -45,7 +45,7 @@ services:
       - deskverify
 
   backend:
-    image: deskverify/backend:0.1.4
+    image: deskverify/backend:0.1.5
     build: &backend-build
       context: ./EchoMindJava
       dockerfile: Dockerfile
@@ -78,7 +78,7 @@ services:
       - deskverify
 
   worker:
-    image: deskverify/backend:0.1.4
+    image: deskverify/backend:0.1.5
     build: *backend-build
     restart: unless-stopped
     entrypoint: ["java", "-jar", "/app/echomind-java.jar", "--outbox-worker"]

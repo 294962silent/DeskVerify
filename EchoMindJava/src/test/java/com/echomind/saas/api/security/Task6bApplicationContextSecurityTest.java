@@ -160,7 +160,7 @@ class Task6bApplicationContextSecurityTest {
 
         when(memoryManager.getContext(anyString(), anyString(), anyString()))
                 .thenReturn(new MemoryContext(List.of(), List.of(), Map.of(), ""));
-        when(intentRecognizer.recognize(anyString(), any())).thenReturn(new IntentResult(
+        when(intentRecognizer.recognize(anyString(), any(), anyString())).thenReturn(new IntentResult(
                 IntentCategory.GREETING,
                 1.0,
                 UrgencyLevel.LOW,

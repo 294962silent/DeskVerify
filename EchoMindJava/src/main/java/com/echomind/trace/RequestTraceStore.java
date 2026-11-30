@@ -64,6 +64,14 @@ public class RequestTraceStore {
         return Optional.empty();
     }
 
+    public synchronized void replace(RequestToolTrace trace, ActorScope actorScope) {
+        Objects.requireNonNull(actorScope, "actor scope is required to replace a trace");
+        traces.removeIf(existing -> Objects.equals(existing.requestId(), trace.requestId())
+                && Objects.equals(existing.tenantId(), actorScope.tenantId().value())
+                && Objects.equals(existing.actorUserId(), actorScope.userId().value()));
+        record(trace, actorScope);
+    }
+
     public synchronized List<RequestToolTrace> recent(int limit, ActorScope actorScope) {
         Objects.requireNonNull(actorScope, "actor scope is required to read traces");
         if (limit <= 0 || traces.isEmpty()) {

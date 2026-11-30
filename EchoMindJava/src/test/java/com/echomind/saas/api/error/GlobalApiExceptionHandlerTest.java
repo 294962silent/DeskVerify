@@ -2,6 +2,9 @@ package com.echomind.saas.api.error;
 
 import com.echomind.saas.identity.application.TenantAccessDeniedException;
 import com.echomind.saas.platform.idempotency.IdempotencyConflictException;
+import com.echomind.saas.ratelimit.RateLimitDecision;
+import com.echomind.saas.ratelimit.RateLimitEndpoint;
+import com.echomind.saas.ratelimit.RateLimitExceededException;
 import jakarta.validation.Valid;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -74,6 +78,20 @@ class GlobalApiExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value("resource not found"))
                 .andExpect(jsonPath("$.requestId").value("request-missing"))
                 .andExpect(jsonPath("$.retryable").value(false));
+    }
+
+    @Test
+    void mapsRateLimitToTooManyRequestsWithRetryAfter() throws Exception {
+        mvc.perform(get("/rate-limited").header("X-Request-Id", "request-rate"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "3"))
+                .andExpect(header().string("X-RateLimit-Limit", "60"))
+                .andExpect(header().string("X-RateLimit-Remaining", "0"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.message").value("rate limit exceeded"))
+                .andExpect(jsonPath("$.requestId").value("request-rate"))
+                .andExpect(jsonPath("$.retryable").value(true));
     }
 
     @Test
@@ -131,6 +149,14 @@ class GlobalApiExceptionHandlerTest {
         @GetMapping("/resource-not-found")
         String resourceNotFound() {
             throw new ResourceNotFoundException();
+        }
+
+        @GetMapping("/rate-limited")
+        String rateLimited() {
+            throw new RateLimitExceededException(
+                    RateLimitEndpoint.CHAT,
+                    "tenant-a",
+                    RateLimitDecision.rejected(60, 2500, false));
         }
 
         @PostMapping("/validate")

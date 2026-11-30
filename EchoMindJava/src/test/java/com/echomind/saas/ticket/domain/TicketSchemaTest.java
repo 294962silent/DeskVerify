@@ -28,7 +28,7 @@ class TicketSchemaTest {
         migrate();
 
         try (Connection connection = connect()) {
-            assertThat(latestVersion(connection)).isEqualTo("11");
+            assertThat(latestVersion(connection)).isEqualTo("12");
             assertThat(tableNames(connection)).contains("ticket", "ticket_event");
             assertThat(columnNames(connection, "ticket")).contains(
                     "tenant_id",

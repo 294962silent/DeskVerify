@@ -60,15 +60,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestController
 @Tag(name = "EchoMind API", description = "智能客服对话、知识库、监控和评测接口")
 @LegacySaaSBridge("legacy HTTP controller binds authenticated SaaS actor scope into existing services")
 public class EchoMindController {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(EchoMindController.class);
     private static final Pattern EXPLICIT_KNOWLEDGE = Pattern.compile(
             "^(?:请\\s*)?(?:根据|依据|查阅|查询|查一下|查)\\s*(?:版本化)?知识库"
                     + "|^(?:(?:please\\s+)?(?:consult|search|check)\\s+"
@@ -76,6 +81,20 @@ public class EchoMindController {
     private static final Pattern RENEWAL_TIMING_FAQ = Pattern.compile(
             "(?s)^(?=.*(?:续费|续订))(?=.*(?:席位|权益))"
                     + "(?=.*(?:多久|何时|什么时候|多长时间))(?=.*(?:生效|更新|到账))");
+    private static final Pattern DIAGNOSTIC_STATUS = Pattern.compile(
+            "(?:\\bHTTP(?:/\\d+(?:\\.\\d+)?)?(?:\\h+status(?:\\h+code)?)?"
+                    + "|\\b(?:error|status)\\h+code|错误码|状态码|报错)"
+                    + "\\h*[:：=#]?\\h*([45][0-9]{2})(?![a-z0-9_])",
+            Pattern.CASE_INSENSITIVE);
+    private static final List<Pattern> TECHNICAL_SYMPTOMS = List.of(
+            Pattern.compile("黑屏|\\bblack\\h+screen\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("白屏|\\b(?:blank|white)\\h+screen\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("崩溃|闪退|异常退出|\\bcrash(?:es|ed|ing)?\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("卡死|无响应|\\b(?:freez(?:e|es|ing)|frozen|not responding)\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("无法启动|启动失败|\\b(?:cannot|can't|won't|failed to)\\h+(?:start|launch)\\b",
+                    Pattern.CASE_INSENSITIVE),
+            Pattern.compile("无法登录|登录失败|\\b(?:(?:cannot|can't|failed to)\\h+log in|login failed)\\b",
+                    Pattern.CASE_INSENSITIVE));
 
     private final AgentOrchestrator orchestrator;
     private final IntentRecognizer intentRecognizer;
@@ -153,34 +172,61 @@ public class EchoMindController {
         if (asksForKnowledgeEvidence(request.message())) {
             return knowledgeAnswer(request, actorScope, actorKey, conversationId, requestId, started);
         }
+        boolean mixedSupport = IntentRecognizer.hasTechnicalAndBillingSignals(request.message());
+        ChatSupportActions.Result subscription = mixedSupport
+                ? chatSupportActions.subscriptionLookup(request.message(), request.customerId(), actorScope).orElse(null)
+                : null;
         MemoryContext memoryContext = memoryManager.getContext(actorKey, conversationId, request.message());
         String memoryText = memoryContext.toPromptText(objectMapper);
         List<Map<String, String>> history = memoryContext.recentMessages().stream()
                 .skip(Math.max(0, memoryContext.recentMessages().size() - 5))
                 .map(m -> Map.of("role", m.role().name().toLowerCase(), "content", m.content()))
                 .toList();
-        IntentResult intentResult = intentRecognizer.recognize(request.message(), history);
-        boolean useKnowledge = shouldUseKnowledge(intentResult.intent());
+        IntentResult intentResult = intentRecognizer.recognize(
+                request.message(), history, actorScope.tenantId().value());
+        boolean useKnowledge = !mixedSupport && shouldUseKnowledge(intentResult.intent());
         KnowledgeRetrievalResult knowledge = useKnowledge
-                ? retrieveKnowledge(request.message(), actorScope)
+                ? admitImplicitTechnicalEvidence(request.message(), intentResult.intent(),
+                        retrieveKnowledge(request.message(), actorScope))
                 : new KnowledgeRetrievalResult(
                         request.message(), List.of(), List.of(), List.of(), 0);
-        ToolCallTrace knowledgeTrace = useKnowledge ? knowledgeTrace(knowledge) : null;
+        List<ToolCallTrace> calls = new ArrayList<>();
+        if (useKnowledge) {
+            calls.add(knowledgeTrace(knowledge));
+        }
+        if (subscription != null && subscription.toolCall() != null) {
+            calls.add(subscription.toolCall());
+        }
         String knowledgeText = buildKnowledgeContext(knowledge);
         String fullContext = join(memoryText, knowledgeText);
         OrchestratorResult result = orchestrator.run(
                 AgentRequest.of(request.message(), actorKey, conversationId, fullContext, history, intentResult, requestId),
-                knowledgeTrace == null ? List.of() : List.of(knowledgeTrace),
+                List.copyOf(calls),
                 actorScope
         );
         AnswerVerifier.VerificationResult verification = answerVerifier.verify(request.message(), result.response(), fullContext);
-        boolean escalated = result.escalated() || verification.needEscalation();
-        rememberTurn(actorKey, conversationId, request.message(), result.response());
+        ChatSupportActions.Result handoff = null;
+        String answer = result.response();
+        if (!verification.pass()) {
+            answer = "回复未通过校验，暂时无法确认答案。";
+            if (verification.needEscalation()) {
+                handoff = handleRejectedHandoff(request, actorScope, conversationId, result.requestId());
+                answer += handoff.answer();
+            }
+            recordRejectedTrace(result, intentResult, handoff, actorScope, actorKey, conversationId, started);
+        }
+        if (subscription != null) {
+            answer += "\n\n[当前订阅]\n" + subscription.answer();
+        }
+        boolean escalated = verification.pass()
+                ? result.escalated() || verification.needEscalation()
+                : handoff != null && handoff.ticketId() != null;
+        rememberTurn(actorKey, conversationId, request.message(), answer);
         memoryManager.updateProfile(actorKey, conversationId);
         return new ChatResponse(
                 conversationId,
                 result.requestId(),
-                result.response(),
+                answer,
                 result.intent() == null ? "other" : result.intent().name().toLowerCase(),
                 intentResult.intentGroup(),
                 result.agentType().name().toLowerCase(),
@@ -191,18 +237,62 @@ public class EchoMindController {
                 result.routingConfidence(),
                 escalated,
                 result.latencyMs(),
-                !knowledge.hits().isEmpty(),
+                verification.pass() && !knowledge.hits().isEmpty(),
                 verification.pass(),
-                verification.grounded(),
+                verification.pass() && verification.grounded(),
                 intentResult.entities(),
                 round(intentResult.confidence(), 4),
                 intentResult.sourceScores(),
-                knowledge.citations().stream()
+                (verification.pass() ? knowledge.citations() : List.<KnowledgeCitation>of()).stream()
                         .map(this::chatCitation)
                         .toList(),
                 knowledge.degradedModes(),
-                null
+                handoff == null ? null : handoff.ticketId()
         );
+    }
+
+    private ChatSupportActions.Result handleRejectedHandoff(
+            ChatRequest request, ActorScope actor, String conversationId, String requestId) {
+        long started = System.nanoTime();
+        try {
+            return chatSupportActions.handoffRejectedAnswer(request.message(), request.customerId(), conversationId, actor);
+        } catch (com.echomind.saas.ticket.application.IdempotencyInProgressException exception) {
+            return rejectedHandoffFailure(
+                    "人工工单正在提交，请在同一会话稍后重试确认。", "HANDOFF_IN_PROGRESS", started);
+        } catch (ResourceNotFoundException | com.echomind.saas.identity.application.TenantAccessDeniedException exception) {
+            return rejectedHandoffFailure(
+                    "未能提交人工工单，请使用已授权的客户账户。", "HANDOFF_NOT_AUTHORIZED", started);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Verified escalation could not create a ticket requestId={} exceptionClass={}",
+                    requestId, exception.getClass().getSimpleName());
+            return rejectedHandoffFailure(
+                    "未能确认人工工单提交，请在同一会话稍后重试。", "HANDOFF_WRITE_FAILED", started);
+        }
+    }
+
+    private static ChatSupportActions.Result rejectedHandoffFailure(
+            String answer, String reason, long started) {
+        return new ChatSupportActions.Result(IntentCategory.HUMAN_HANDOFF, answer, reason, null, null,
+                new ToolCallTrace("ticket_create", false, false, false, false,
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), reason));
+    }
+
+    private void recordRejectedTrace(
+            OrchestratorResult result, IntentResult intent, ChatSupportActions.Result handoff,
+            ActorScope actor, String actorKey, String conversationId, long started) {
+        List<ToolCallTrace> calls = new ArrayList<>(result.toolCalls());
+        calls.add(new ToolCallTrace("answer_verification", false, false, false, false, 0, "ANSWER_REJECTED"));
+        if (handoff != null && handoff.toolCall() != null) {
+            calls.add(handoff.toolCall());
+        }
+        traceStore.replace(new RequestToolTrace(
+                result.requestId(), null, "chat", actorKey, conversationId,
+                result.intent() == null ? "other" : result.intent().name().toLowerCase(Locale.ROOT),
+                intent.intentGroup(), result.agentType().name().toLowerCase(Locale.ROOT),
+                result.primaryAgent() == null ? null : result.primaryAgent().name().toLowerCase(Locale.ROOT),
+                agentNames(result.supportingAgents()), calls.stream().map(ToolCallTrace::toolName).distinct().toList(),
+                List.copyOf(calls), false, handoff != null && handoff.ticketId() != null,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)), actor);
     }
 
     private ChatResponse supportAnswer(
@@ -210,11 +300,11 @@ public class EchoMindController {
             String conversationId, String requestId, long started) {
         String intent = action.intent().name().toLowerCase(Locale.ROOT);
         boolean handoff = action.intent() == IntentCategory.HUMAN_HANDOFF;
-        String agent = handoff ? "escalation" : "general";
-        String group = handoff ? "escalation" : "query";
+        String agent = handoff ? "escalation" : action.intent() == IntentCategory.BILLING ? "billing" : "general";
+        String group = handoff ? "escalation" : action.intent() == IntentCategory.BILLING ? "billing" : "query";
         boolean escalated = action.ticketId() != null;
-        boolean grounded = action.toolCall() != null;
-        List<ToolCallTrace> calls = grounded ? List.of(action.toolCall()) : List.of();
+        List<ToolCallTrace> calls = action.toolCalls();
+        boolean grounded = !calls.isEmpty();
         rememberTurn(actorKey, conversationId, request.message(), action.answer());
         long latency = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
         traceStore.record(new RequestToolTrace(
@@ -285,7 +375,8 @@ public class EchoMindController {
                 .count();
         return new ToolCallTrace(
                 "versioned_knowledge_search", !failed, !knowledge.degradedModes().isEmpty(),
-                false, !failed, knowledge.latencyMs(), String.join(",", knowledge.degradedModes()),
+                knowledge.cacheHit(), !failed, knowledge.latencyMs(),
+                String.join(",", knowledge.degradedModes()),
                 vectorEvidenceHits);
     }
 
@@ -488,6 +579,33 @@ public class EchoMindController {
                     List.of("retrieval_failed"),
                     0);
         }
+    }
+
+    private static KnowledgeRetrievalResult admitImplicitTechnicalEvidence(
+            String question, IntentCategory intent, KnowledgeRetrievalResult result) {
+        if (result.hits().isEmpty()) {
+            return result;
+        }
+        Set<String> statusCodes = DIAGNOSTIC_STATUS.matcher(question).results()
+                .map(match -> match.group(1)).collect(Collectors.toSet());
+        List<Pattern> symptoms = TECHNICAL_SYMPTOMS.stream()
+                .filter(pattern -> pattern.matcher(question).find()).toList();
+        boolean technicalIntent = intent == IntentCategory.TECHNICAL || intent == IntentCategory.TECHNICAL_CRASH
+                || intent == IntentCategory.TECHNICAL_LOGIN;
+        if (!technicalIntent && statusCodes.isEmpty() && symptoms.isEmpty()) {
+            return result;
+        }
+        // Relative rank is not evidence. For troubleshooting, corroborate against the body before prompting.
+        List<RetrievalHit> admitted = result.hits().stream().filter(hit -> {
+            String body = hit.chunk().content();
+            return statusCodes.isEmpty()
+                    ? symptoms.stream().anyMatch(pattern -> pattern.matcher(body).find())
+                    : DIAGNOSTIC_STATUS.matcher(body).results().anyMatch(match -> statusCodes.contains(match.group(1)));
+        }).toList();
+        Set<String> admittedChunks = admitted.stream().map(hit -> hit.chunk().chunkId()).collect(Collectors.toSet());
+        return new KnowledgeRetrievalResult(result.query(), admitted,
+                result.citations().stream().filter(citation -> admittedChunks.contains(citation.chunkId())).toList(),
+                result.degradedModes(), result.latencyMs());
     }
 
     private ChatCitationResponse chatCitation(KnowledgeCitation citation) {

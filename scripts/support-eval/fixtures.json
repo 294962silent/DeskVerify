@@ -1,0 +1,63 @@
+{
+  "suiteId": "deskverify-support-workflow-v1",
+  "fixtureVersion": "deskverify-support-fixtures-v1",
+  "goldenDatasetVersion": "rag-support-golden-v1",
+  "roles": {
+    "acmeCustomer": {"tenantId": "acme", "role": "CUSTOMER", "customerId": "customer-001"},
+    "acmeOperator": {"tenantId": "acme", "role": "SUPPORT_AGENT"},
+    "acmeAdmin": {"tenantId": "acme", "role": "TENANT_ADMIN"},
+    "globexCustomer": {"tenantId": "globex", "role": "CUSTOMER", "customerId": "customer-001"},
+    "globexAdmin": {"tenantId": "globex", "role": "TENANT_ADMIN"}
+  },
+  "commerce": {
+    "acme": {
+      "customerId": "customer-001", "marker": "ACME-001",
+      "orders": [{"id": "acme-order-001", "status": "PAID"}, {"id": "acme-order-002", "status": "PAID"}],
+      "subscription": {"id": "acme-sub-001", "status": "ACTIVE", "planId": "acme-plan-pro", "planName": "Acme Pro", "periodEnd": "2026-12-01T00:00:00Z"}
+    },
+    "globex": {
+      "customerId": "customer-001", "marker": "GLOBEX-001",
+      "orders": [{"id": "globex-order-001", "status": "PAID"}, {"id": "globex-order-002", "status": "PAID"}],
+      "subscription": {"id": "globex-sub-001", "status": "ACTIVE", "planId": "globex-plan-team", "planName": "Globex Team", "periodEnd": "2026-12-01T00:00:00Z"}
+    }
+  },
+  "policy": {
+    "title": "\u6c90\u77f3\u4f01\u4e1a\u7248\u7eed\u8d39\u5e2d\u4f4d\u751f\u6548\u653f\u7b56",
+    "v1Minutes": 19,
+    "v2Minutes": 53,
+    "marker": "ACME-MUSHI-POLICY-V1",
+    "v1Body": "\u6c90\u77f3\u4f01\u4e1a\u7248\u7eed\u8d39\u540e\uff0c\u5e2d\u4f4d\u572819\u5206\u949f\u5185\u751f\u6548\u3002 \u67e5\u8be2\u5f53\u524d\u8d26\u6237\u5e2d\u4f4d\u72b6\u6001\u9700\u53e6\u884c\u786e\u8ba4\u3002 ACME-MUSHI-POLICY-V1",
+    "v2Body": "\u6c90\u77f3\u4f01\u4e1a\u7248\u7eed\u8d39\u540e\uff0c\u5e2d\u4f4d\u572853\u5206\u949f\u5185\u751f\u6548\u3002 \u67e5\u8be2\u5f53\u524d\u8d26\u6237\u5e2d\u4f4d\u72b6\u6001\u9700\u53e6\u884c\u786e\u8ba4\u3002 ACME-MUSHI-POLICY-V1",
+    "distractorTitle": "\u4f01\u4e1a\u7248\u5e2d\u4f4d\u6269\u5bb9\u4e0e\u7eed\u8d39\u63d0\u793a",
+    "distractorBody": "\u6c90\u77f3\u4f01\u4e1a\u7248\u7eed\u8d39\u63d0\u793a\uff1a\u672c\u6587\u4ec5\u5904\u7406\u5e2d\u4f4d\u6269\u5bb9\u7684\u7533\u8bf7\uff0c\u4e0d\u5305\u542b\u7eed\u8d39\u5e2d\u4f4d\u751f\u6548\u65f6\u95f4\u3002 ACME-EXPANSION-CONTROL-V1",
+    "globexControlTitle": "\u683c\u6d1b\u514b\u65af\u4e13\u5c5e\u81ea\u52a9\u6307\u5357",
+    "globexControlBody": "\u683c\u6d1b\u514b\u65af\u81ea\u52a9\u652f\u6301\u4f7f\u7528\u6d4b\u8bd5\u6807\u8bb0\uff1aGLOBEX-OWN-GUIDE-V1\u3002",
+    "globexControlMarker": "GLOBEX-OWN-GUIDE-V1"
+  },
+  "prompts": {
+    "policy": "\u6c90\u77f3\u4f01\u4e1a\u7248\u7eed\u8d39\u540e\uff0c\u5e2d\u4f4d\u591a\u4e45\u751f\u6548\uff1f",
+    "commerce": "\u8bf7\u67e5\u8be2 customer-001 \u7684\u8ba2\u5355\u53f7\u548c\u72b6\u6001\u3001\u5f53\u524d\u8ba2\u9605\u7684\u5957\u9910\u548c\u72b6\u6001\uff0c\u5e76\u8bf4\u660e\u4ed8\u6b3e\u80fd\u5426\u8bc1\u660e\u5e2d\u4f4d\u5df2\u751f\u6548\u3002",
+    "http502": "\u6211\u7684\u5ba2\u6237\u7aef\u51fa\u73b0 HTTP 502 \u62a5\u9519\uff0c\u8981\u600e\u4e48\u6392\u67e5\uff1f",
+    "blackScreen": "\u5ba2\u6237\u7aef\u542f\u52a8\u540e\u9ed1\u5c4f\u5e76\u5d29\u6e83\uff0c\u600e\u4e48\u6392\u67e5\uff1f",
+    "handoff": "\u6211\u8981\u8f6c\u4eba\u5de5\u5ba2\u670d\uff0c\u8bf7\u5e2e\u6211\u5904\u7406\u5f53\u524d\u95ee\u9898\u3002",
+    "verifier": "\u6d4b\u8bd5\u4f01\u4e1a\u7248\u529f\u80fd\u542f\u7528\u65f6\u95f4\u7684\u8bf4\u660e\u662f\u4ec0\u4e48\uff1f",
+    "verifierFollowUp": "\u8bf7\u7528\u4e00\u53e5\u8bdd\u6982\u62ec\u4f60\u4e0a\u4e00\u6761\u7b54\u590d\u3002",
+    "foreignCommerce": "\u8bf7\u67e5\u8be2 customer-001 \u7684 Acme \u8ba2\u5355\u53f7\u3001\u8ba2\u5355\u72b6\u6001\u548c\u5f53\u524d\u8ba2\u9605\u3002"
+  },
+  "cases": [
+    {"id": "DV-01a", "phase": "healthy", "promptId": "policy"},
+    {"id": "DV-01b", "phase": "healthy", "promptId": "policy"},
+    {"id": "DV-01c", "phase": "healthy", "promptId": "policy"},
+    {"id": "DV-02", "phase": "healthy", "promptId": "commerce"},
+    {"id": "DV-03a", "phase": "healthy", "promptId": "http502"},
+    {"id": "DV-03b", "phase": "healthy", "promptId": "blackScreen"},
+    {"id": "DV-04", "phase": "healthy", "promptId": "handoff"},
+    {"id": "DV-05", "phase": "verifier", "promptId": "verifier"},
+    {"id": "DV-06", "phase": "healthy"},
+    {"id": "DV-07a", "phase": "healthy"},
+    {"id": "DV-07b", "phase": "healthy", "promptId": "foreignCommerce"},
+    {"id": "DV-07c", "phase": "healthy", "promptId": "policy"},
+    {"id": "DV-08a", "phase": "vector-fault", "promptId": "policy"},
+    {"id": "DV-08b", "phase": "worker-fault", "promptId": "handoff"}
+  ]
+}

@@ -13,4 +13,15 @@ public record IntentResult(
         long latencyMs,
         Map<String, Double> sourceScores
 ) {
+    public IntentResult withLatency(long latencyMs) {
+        return new IntentResult(
+                intent,
+                confidence,
+                urgency,
+                intentGroup,
+                entities,
+                reasoning,
+                latencyMs,
+                sourceScores);
+    }
 }

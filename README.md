@@ -58,7 +58,7 @@ DeskVerify 企业 SaaS 智能支持平台/
 └── README.md
 ```
 
-## Windows v0.1.4 一键启动
+## Windows v0.1.5 一键启动
 
 要求：
 
@@ -114,14 +114,15 @@ DEEPSEEK_MODEL=deepseek-flash
 使用 Anthropic 时，改用 `SPRING_PROFILES_ACTIVE=anthropic,demo` 和 `ANTHROPIC_API_KEY`。
 OpenCode Go 密钥不是原生 DeepSeek 密钥，不能用于客服对话。
 
-不提供 LLM API Key 时，登录后的订单与履约查询仍读取有权限的真实记录，
-明确说“转人工”可以提交工单。其他问题仍可能使用本地降级回复。
+不提供 LLM API Key 时，登录后可查询有权限的订单、履约和当前订阅记录。
+当前计费周期的截至时间不是扣款承诺。明确的技术与账单双领域问题会分别由两类 Agent 处理，
+仍使用本地降级回复；明确说“转人工”可提交工单。
 模型密钥和本地 JWT 不应分享或提交。
 
 在 Swagger 中点击 **Authorize** 并填写 DeskVerify JWT（不带 `Bearer` 前缀），
 即可在现有权限内调试接口。Swagger 的脚本和样式随应用本地提供。
 
-详细说明见 [Windows v0.1.4 Release](./docs/RELEASE_WINDOWS_V0_1_4.md) 和
+详细说明见 [Windows v0.1.5 Release](./docs/RELEASE_WINDOWS_V0_1_5.md) 和
 [本地开发与验证](./docs/LOCAL_DEVELOPMENT.md)。
 如遇 `RemoteSigned` 阻止脚本，请按[下载阻止说明](./docs/RELEASE_WINDOWS_V0_1_3.md#windows-download-blocking)处理，
 不要更改全局执行策略。

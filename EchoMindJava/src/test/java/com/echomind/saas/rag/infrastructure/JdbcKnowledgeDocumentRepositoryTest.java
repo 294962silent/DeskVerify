@@ -78,6 +78,22 @@ class JdbcKnowledgeDocumentRepositoryTest {
     }
 
     @Test
+    void publishIncrementsTenantEpoch() {
+        seedVersion("doc-1", 1, "旧版退款规则", "退款五天内到账",
+                KnowledgeVisibility.TENANT, null);
+        assertThat(repository.currentEpoch(TENANT)).isZero();
+
+        repository.publish(TENANT, "doc-1", 1, 1, "local-test");
+        assertThat(repository.currentEpoch(TENANT)).isEqualTo(1);
+
+        seedVersion("doc-1", 2, "新版退款规则", "退款三天内到账",
+                KnowledgeVisibility.TENANT, null);
+        repository.publish(TENANT, "doc-1", 2, 1, "local-test");
+
+        assertThat(repository.currentEpoch(TENANT)).isEqualTo(2);
+    }
+
+    @Test
     void publishWaitsForTheDocumentLockBeforeMutatingVersions() throws Exception {
         seedVersion("doc-1", 1, "旧版退款规则", "退款五天内到账", KnowledgeVisibility.TENANT, null);
         repository.publish(TENANT, "doc-1", 1, 1, "local-test");

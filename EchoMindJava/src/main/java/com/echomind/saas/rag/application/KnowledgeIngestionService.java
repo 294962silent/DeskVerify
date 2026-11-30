@@ -5,26 +5,36 @@ import com.echomind.saas.identity.application.TenantAccessDeniedException;
 import com.echomind.saas.identity.domain.ActorRole;
 import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantId;
+import com.echomind.saas.rag.cache.RagEpochProvider;
 import com.echomind.saas.rag.domain.KnowledgeDocument;
 import com.echomind.saas.rag.domain.KnowledgeDocumentVersion;
 import com.echomind.saas.rag.domain.KnowledgeVersionStatus;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class KnowledgeIngestionService {
 
     private final KnowledgeDocumentRepository repository;
     private final KnowledgeIndexBuilder indexBuilder;
+    private RagEpochProvider epochProvider;
 
     public KnowledgeIngestionService(
             KnowledgeDocumentRepository repository,
             KnowledgeIndexBuilder indexBuilder) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.indexBuilder = Objects.requireNonNull(indexBuilder, "indexBuilder");
+    }
+
+    @Autowired(required = false)
+    public void setEpochProvider(RagEpochProvider epochProvider) {
+        this.epochProvider = epochProvider;
     }
 
     @Transactional
@@ -84,6 +94,10 @@ public class KnowledgeIngestionService {
                 version.versionNumber(),
                 version.chunkCount(),
                 version.embeddingModel());
+        if (epochProvider != null) {
+            long epoch = repository.currentEpoch(actor.tenantId());
+            afterCommit(() -> epochProvider.publishCommitted(actor.tenantId(), epoch));
+        }
         return repository.findVersion(
                         actor.tenantId(), documentId, version.versionNumber())
                 .orElseThrow(ResourceNotFoundException::new);
@@ -145,6 +159,20 @@ public class KnowledgeIngestionService {
                 indexed.chunks());
         return repository.findVersion(tenantId, document.documentId(), versionNumber)
                 .orElse(version);
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 
     private static void requireAdmin(ActorScope actor) {

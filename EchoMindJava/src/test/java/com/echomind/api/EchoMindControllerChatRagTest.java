@@ -17,6 +17,7 @@ import com.echomind.intent.UrgencyLevel;
 import com.echomind.knowledge.KnowledgeBaseService;
 import com.echomind.memory.MemoryContext;
 import com.echomind.memory.MemoryManager;
+import com.echomind.memory.MessageRole;
 import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ResourceNotFoundException;
 import com.echomind.saas.commerce.application.CommerceAccessPolicy;
@@ -26,10 +27,13 @@ import com.echomind.saas.commerce.domain.CommerceOrder;
 import com.echomind.saas.commerce.domain.CustomerAccount;
 import com.echomind.saas.commerce.domain.CustomerId;
 import com.echomind.saas.commerce.domain.Money;
+import com.echomind.saas.commerce.domain.PlanSummary;
+import com.echomind.saas.commerce.domain.SubscriptionSummary;
 import com.echomind.saas.identity.domain.ActorRole;
 import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantId;
 import com.echomind.saas.identity.domain.UserId;
+import com.echomind.saas.rag.application.HeuristicReranker;
 import com.echomind.saas.rag.application.KnowledgeRetrieval;
 import com.echomind.saas.rag.domain.KnowledgeChunk;
 import com.echomind.saas.rag.domain.KnowledgeCitation;
@@ -58,6 +62,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
@@ -69,6 +74,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -78,6 +84,7 @@ class EchoMindControllerChatRagTest {
 
     private static final String EXPLICIT_KNOWLEDGE_QUESTION =
             "根据知识库，北辰企业版续费后，席位多久生效？请引用来源。";
+    private static final String UNVERIFIED_ANSWER = "续费后五分钟内生效。";
 
     private final AgentOrchestrator orchestrator = mock(AgentOrchestrator.class);
     private final IntentRecognizer intentRecognizer = mock(IntentRecognizer.class);
@@ -105,6 +112,279 @@ class EchoMindControllerChatRagTest {
             mock(PrometheusMeterRegistry.class),
             new ChatSupportActions(commerce, new CommerceAccessPolicy(), tickets, new HandoffPolicy()),
             traceStore);
+
+    @Test
+    void currentSubscriptionReadsActualAuthorizedRecordWithoutInvokingModel() {
+        String question = "请查询 customer-001 当前订阅的套餐、状态和续费日期";
+        stubUnrecognizedChat();
+        ActorScope actor = actorWithCustomers(Set.of("customer-001", "customer-002"));
+        var customer = new CustomerId("customer-001");
+        Instant start = Instant.parse("2026-11-18T12:00:00Z");
+        Instant end = Instant.parse("2026-12-18T12:00:00Z");
+        when(commerce.load(customer, actor)).thenReturn(new CommercialSnapshot(
+                new CustomerAccount(customer, "Fixture account", "ACTIVE", null),
+                List.of(), Optional.of(new PlanSummary(
+                        "plan-fact", "P24", "测试团队版", new Money(9900, "USD"), "MONTHLY")),
+                List.of(), Optional.of(new SubscriptionSummary(
+                        "sub-fixture", "plan-fact", "TRIALING", start, start, end)),
+                List.of(), List.of()));
+
+        ChatResponse response = controller.chat(new ChatRequest(question, "chat-subscription", "customer-002"), actor);
+
+        assertThat(response.response()).contains("测试团队版", "TRIALING", "当前周期", end.toString())
+                .contains("扣款");
+        assertThat(response.grounded()).isTrue();
+        assertThat(traceStore.find(response.requestId(), actor)).hasValueSatisfying(trace ->
+                assertThat(trace.toolsUsed()).containsExactly("commerce_subscription_lookup"));
+        verify(commerce).load(customer, actor);
+        verifyNoInteractions(intentRecognizer, orchestrator, answerVerifier, tickets);
+    }
+
+    @Test
+    void combinedCommerceQuestionReadsOrderAndSubscriptionFromTheSameScopedCustomerWithoutInferringActivation() {
+        stubUnrecognizedChat();
+        ActorScope actor = actorWithCustomers(Set.of("customer-001", "customer-002"));
+        var customer = new CustomerId("customer-001");
+        Instant time = Instant.parse("2026-12-01T00:00:00Z");
+        when(commerce.load(customer, actor)).thenReturn(new CommercialSnapshot(
+                new CustomerAccount(customer, "Fixture Account", "ACTIVE", null),
+                List.of(new CommerceOrder("fixture-order-001", "fixture-product", 2, new Money(8500, "USD"),
+                        "PAID", time.minusSeconds(60), time, "sub-fixture")),
+                Optional.of(new PlanSummary("plan-fixture", "TEAM", "Fixture Team", new Money(8500, "USD"), "MONTH")),
+                List.of(), Optional.of(new SubscriptionSummary(
+                        "sub-fixture", "plan-fixture", "ACTIVE", time.minusSeconds(3600), time.minusSeconds(60), time)),
+                List.of(), List.of()));
+
+        ChatResponse response = controller.chat(new ChatRequest(
+                "请查询 customer-001 的订单号和状态、当前订阅的套餐和状态，并说明付款能否证明席位已生效。",
+                "linked-qa-chat", "customer-002"), actor);
+
+        assertThat(response.response()).contains("fixture-order-001", "PAID", "Fixture Team", "ACTIVE")
+                .contains("不能证明席位已生效");
+        assertThat(response.conversationId()).isEqualTo("linked-qa-chat");
+        assertThat(response.citations()).isEmpty();
+        assertThat(traceStore.find(response.requestId(), actor)).hasValueSatisfying(trace ->
+                assertThat(trace.toolsUsed()).containsExactly("commerce_order_lookup", "commerce_subscription_lookup"));
+        verify(commerce).load(customer, actor);
+        verifyNoInteractions(orchestrator, answerVerifier, tickets);
+    }
+
+    @Test
+    void combinedCommerceStillRejectsForeignAccountAndDoesNotExecuteSubscriptionChanges() {
+        stubUnrecognizedChat();
+        assertThatThrownBy(() -> controller.chat(new ChatRequest(
+                "请查 customer-other 的订单状态和当前订阅的套餐，付款是否能证明席位生效？",
+                "foreign-combined-commerce", "customer-a"), actor())).isInstanceOf(ResourceNotFoundException.class);
+        ChatResponse response = controller.chat(new ChatRequest(
+                "请查 customer-a 的订单状态和当前订阅的套餐，并取消订阅。", "no-write-combined-commerce"), actor());
+        assertThat(response.response()).doesNotContain("订单记录：");
+        verifyNoInteractions(commerce, tickets);
+    }
+
+    @Test
+    void subscriptionLookupRefusesUnauthorizedNamedCustomerAndNeverGuessesAmongMultipleAccounts() {
+        stubUnrecognizedChat();
+        ActorScope actor = actorWithCustomers(Set.of("customer-001", "customer-002"));
+        assertThatThrownBy(() -> controller.chat(
+                new ChatRequest("请查询 customer-other 当前订阅状态", null, "customer-001"), actor))
+                .isInstanceOf(ResourceNotFoundException.class);
+        ChatResponse ambiguous = controller.chat(new ChatRequest("查询当前订阅状态", null), actor);
+        assertThat(ambiguous.routingReason()).isEqualTo("CUSTOMER_SELECTION_REQUIRED");
+        verifyNoInteractions(commerce, tickets);
+    }
+
+    @Test
+    void subscriptionAndTechnicalQuestionRunsOrchestratorAndReturnsActualAuthorizedSubscription() {
+        stubChatBase();
+        String question = "登录报错 502，同时请查 customer-001 当前订阅的套餐和状态";
+        ActorScope actor = actorWithCustomers(Set.of("customer-001", "customer-002"));
+        var customer = new CustomerId("customer-001");
+        Instant periodEnd = Instant.parse("2026-12-18T12:00:00Z");
+        when(commerce.load(customer, actor)).thenReturn(new CommercialSnapshot(
+                new CustomerAccount(customer, "Fixture account", "ACTIVE", null),
+                List.of(), Optional.of(new PlanSummary(
+                        "plan-fact", "P24", "测试团队版", new Money(9900, "USD"), "MONTHLY")),
+                List.of(), Optional.of(new SubscriptionSummary(
+                        "sub-fixture", "plan-fact", "TRIALING", periodEnd.minusSeconds(3600),
+                        periodEnd.minusSeconds(3600), periodEnd)),
+                List.of(), List.of()));
+        when(knowledgeRetrieval.search(question, 4, actor)).thenReturn(retrievalResult());
+        when(orchestrator.run(any(), anyList(), eq(actor))).thenAnswer(invocation ->
+                new OrchestratorResult("mixed-rag-request", "两个 Agent 的回复", AgentType.TECHNICAL,
+                        IntentCategory.TECHNICAL, false, 1, List.of(AgentType.TECHNICAL, AgentType.BILLING),
+                        AgentType.TECHNICAL, List.of(AgentType.BILLING), List.of(),
+                        invocation.getArgument(1), "mixed", 0.8));
+
+        ChatResponse response = controller.chat(
+                new ChatRequest(question, "chat-mixed-subscription", "customer-002"), actor);
+
+        assertThat(response.response()).contains("两个 Agent 的回复", "测试团队版", "TRIALING", periodEnd.toString());
+        assertThat(response.agentTypes()).containsExactly("technical", "billing");
+        assertThat(response.citations()).isEmpty();
+        ArgumentCaptor<AgentRequest> agentRequest = ArgumentCaptor.forClass(AgentRequest.class);
+        verify(orchestrator).run(agentRequest.capture(), org.mockito.ArgumentMatchers.<List<ToolCallTrace>>argThat(
+                calls -> calls.size() == 1 && calls.getFirst().toolName().equals("commerce_subscription_lookup")
+                        && calls.getFirst().success()), eq(actor));
+        assertThat(agentRequest.getValue().context()).doesNotContain("测试团队版", "续费后五分钟内更新席位");
+        verify(commerce).load(customer, actor);
+        verifyNoInteractions(knowledgeRetrieval, tickets);
+    }
+
+    @Test
+    void mixedBillingAndTechnicalTurnDoesNotAutomaticallyCiteAnUnrelatedPolicy() {
+        stubChatBase();
+        String question = "升级后登录报错 502，同时被重复扣费，怎么修复登录并处理扣费？";
+        when(knowledgeRetrieval.search(question, 4, actor())).thenReturn(retrievalResult());
+
+        ChatResponse response = controller.chat(new ChatRequest(question, "chat-mixed-billing"), actor());
+
+        assertThat(response.knowledgeUsed()).isFalse();
+        assertThat(response.citations()).isEmpty();
+        verifyNoInteractions(knowledgeRetrieval, commerce, tickets);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "我的客户端出现 HTTP 502 报错，要怎么排查？, TECHNICAL, ''",
+            "客户端启动后黑屏并崩溃，怎么排查？, BILLING, vector_unavailable"
+    })
+    void implicitTechnicalTurnDoesNotSendUnrelatedRankingHitsToModelOrUi(
+            String question, IntentCategory classified, String degradedMode) {
+        stubImplicitTechnicalChat(classified);
+        RetrievalHit unrelated = rankedTechnicalFixture(question, "policy",
+                "HTTP 502 客户端黑屏并崩溃", "企业版续费政策：502 席位和 5020 个权益配额。");
+        assertThat(unrelated.rerankScore()).isGreaterThan(0.08);
+        List<String> degradation = degradedMode.isEmpty() ? List.of() : List.of(degradedMode);
+        when(knowledgeRetrieval.search(question, 4, actor())).thenReturn(
+                technicalFixtureResult(question, degradation, unrelated));
+
+        ChatResponse response = controller.chat(new ChatRequest(question, "technical-no-evidence"), actor());
+
+        assertThat(response.knowledgeUsed()).isFalse();
+        assertThat(response.citations()).isEmpty();
+        assertThat(response.retrievalDegradedModes()).isEqualTo(degradation);
+        ArgumentCaptor<AgentRequest> request = ArgumentCaptor.forClass(AgentRequest.class);
+        verify(orchestrator).run(request.capture(), org.mockito.ArgumentMatchers.<List<ToolCallTrace>>argThat(
+                calls -> calls.size() == 1 && calls.getFirst().success()
+                        && calls.getFirst().vectorEvidenceHits() == 0
+                        && calls.getFirst().fallbackUsed() == !degradation.isEmpty()), eq(actor()));
+        assertThat(request.getValue().context()).doesNotContain("[citation-", "续费政策", "502 席位");
+        verify(answerVerifier).verify(eq(question), anyString(), eq(request.getValue().context()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "我的客户端出现 HTTP 502 报错，要怎么排查？, 如果网关返回 HTTP/1.1 502，请检查上游服务。",
+            "客户端启动后黑屏并崩溃，怎么排查？, 桌面应用黑屏：关闭硬件加速后重启。"
+    })
+    void implicitTechnicalTurnAdmitsRelevantBodyEvenBehindAnUnrelatedCandidate(String question, String content) {
+        stubImplicitTechnicalChat(IntentCategory.TECHNICAL_CRASH);
+        RetrievalHit unrelated = rankedTechnicalFixture(question, "policy",
+                "HTTP 502 客户端黑屏并崩溃", "企业版续费政策：502 席位。");
+        RetrievalHit relevant = rankedTechnicalFixture(question, "troubleshooting", "故障处理指南", content);
+        when(knowledgeRetrieval.search(question, 4, actor())).thenReturn(
+                technicalFixtureResult(question, List.of(), unrelated, relevant));
+
+        ChatResponse response = controller.chat(new ChatRequest(question, "technical-with-evidence"), actor());
+
+        assertThat(response.knowledgeUsed()).isTrue();
+        assertThat(response.citations()).singleElement().satisfies(citation -> {
+            assertThat(citation.citationId()).isEqualTo("citation-2");
+            assertThat(citation.documentTitle()).isEqualTo("故障处理指南");
+            assertThat(citation.excerpt()).isEqualTo(content);
+        });
+        ArgumentCaptor<AgentRequest> request = ArgumentCaptor.forClass(AgentRequest.class);
+        verify(orchestrator).run(request.capture(), org.mockito.ArgumentMatchers.<List<ToolCallTrace>>argThat(
+                calls -> calls.size() == 1 && calls.getFirst().vectorEvidenceHits() == 1), eq(actor()));
+        assertThat(request.getValue().context()).contains("[citation-2]", content)
+                .doesNotContain("[citation-1]", "续费政策");
+        verify(answerVerifier).verify(eq(question), anyString(), eq(request.getValue().context()));
+    }
+
+    @Test
+    void mixedSubscriptionCannotReadAForeignNamedCustomer() {
+        stubUnrecognizedChat();
+        assertThatThrownBy(() -> controller.chat(
+                new ChatRequest("登录报错 502，同时请查 customer-other 当前订阅的状态", null, "customer-a"), actor()))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verifyNoInteractions(commerce, tickets);
+    }
+
+    @Test
+    void failedVerificationHidesTheRejectedDraftAndDoesNotSubmitATicketWithoutHandoff() {
+        stubUnrecognizedChat();
+        when(answerVerifier.verify(anyString(), anyString(), anyString()))
+                .thenReturn(new AnswerVerifier.VerificationResult(false, true, false, "fixture"));
+
+        ChatResponse response = controller.chat(new ChatRequest("故障说明", "rejected"), actor());
+
+        assertThat(response.response()).doesNotContain(UNVERIFIED_ANSWER).contains("未通过校验");
+        assertThat(response.verified()).isFalse();
+        assertThat(response.grounded()).isFalse();
+        assertThat(response.handoffTicketId()).isNull();
+        verify(memoryManager).addMessage(anyString(), eq("rejected"), eq(MessageRole.ASSISTANT),
+                eq(response.response()));
+        verify(memoryManager, never()).addMessage(anyString(), anyString(), eq(MessageRole.ASSISTANT),
+                eq(UNVERIFIED_ANSWER));
+        verifyNoInteractions(tickets);
+    }
+
+    @Test
+    void rejectedAnswerWithHandoffReusesExplicitTicketAndDoesNotExposeTheDraft() {
+        stubUnrecognizedChat();
+        when(answerVerifier.verify(anyString(), anyString(), anyString()))
+                .thenReturn(new AnswerVerifier.VerificationResult(false, false, true, "fixture"));
+        ActorScope actor = actor();
+        Map<String, Ticket> stored = new HashMap<>();
+        when(tickets.create(any(), eq(actor))).thenAnswer(invocation -> {
+            CreateTicketCommand command = invocation.getArgument(0);
+            Ticket existing = stored.get(command.idempotencyKey());
+            if (existing != null) {
+                return new TicketCreationResult(existing, true);
+            }
+            Instant now = Instant.parse("2026-11-19T00:00:00Z");
+            Ticket ticket = new Ticket(new TicketId("ticket-verify-handoff"), command.customerId(),
+                    actor.userId().value(), command.subject(), command.description(), TicketStatus.QUEUED,
+                    TicketPriority.NORMAL, "support-default", null, command.conversationId(),
+                    null, null, null, 0, now, now, null, null);
+            stored.put(command.idempotencyKey(), ticket);
+            return new TicketCreationResult(ticket, false);
+        });
+
+        ChatResponse first = controller.chat(new ChatRequest("故障说明", "verify-handoff"), actor);
+        ChatResponse second = controller.chat(new ChatRequest("转人工", "verify-handoff"), actor);
+
+        assertThat(first.handoffTicketId()).isEqualTo("ticket-verify-handoff").isEqualTo(second.handoffTicketId());
+        assertThat(first.response()).contains("未通过校验", "ticket-verify-handoff").doesNotContain(UNVERIFIED_ANSWER);
+        assertThat(first.escalated()).isTrue();
+        assertThat(first.verified()).isFalse();
+        assertThat(traceStore.find(first.requestId(), actor)).hasValueSatisfying(
+                trace -> assertThat(trace.toolsUsed()).contains("ticket_create"));
+        verify(memoryManager, never()).addMessage(anyString(), anyString(), eq(MessageRole.ASSISTANT),
+                eq(UNVERIFIED_ANSWER));
+        var commands = ArgumentCaptor.forClass(CreateTicketCommand.class);
+        verify(tickets, times(2)).create(commands.capture(), eq(actor));
+        assertThat(commands.getAllValues()).containsOnly(commands.getValue());
+        assertThat(stored).hasSize(1);
+    }
+
+    @Test
+    void rejectedAnswerCannotClaimHandoffForForeignCustomerOrFailedWrite() {
+        stubUnrecognizedChat();
+        when(answerVerifier.verify(anyString(), anyString(), anyString()))
+                .thenReturn(new AnswerVerifier.VerificationResult(false, false, true, "fixture"));
+        ActorScope actor = actor();
+        ChatResponse denied = controller.chat(new ChatRequest("故障说明", "verify-denied", "customer-other"), actor);
+        assertThat(denied.handoffTicketId()).isNull();
+        assertThat(denied.response()).doesNotContain(UNVERIFIED_ANSWER, "已提交");
+        verifyNoInteractions(tickets);
+
+        when(tickets.create(any(), eq(actor))).thenThrow(new IllegalStateException("internal fixture failure"));
+        ChatResponse failed = controller.chat(new ChatRequest("故障说明", "verify-failed", "customer-a"), actor);
+        assertThat(failed.handoffTicketId()).isNull();
+        assertThat(failed.response()).doesNotContain(UNVERIFIED_ANSWER, "已提交", "internal fixture failure");
+    }
 
     @Test
     void orderStatusReturnsTheAuthorizedCommercialRecord() {
@@ -150,6 +430,7 @@ class EchoMindControllerChatRagTest {
 
     @Test
     void explicitHumanRequestCreatesOneTicketPerConversationWithoutModelIntent() {
+        stubUnrecognizedChat();
         ActorScope actor = actorWithCustomers(Set.of("customer-001", "customer-002"));
         Map<String, Ticket> stored = new HashMap<>();
         when(tickets.create(any(), eq(actor))).thenAnswer(invocation -> {
@@ -168,7 +449,7 @@ class EchoMindControllerChatRagTest {
         });
 
         ChatResponse first = controller.chat(
-                new ChatRequest("我要转人工，找人工客服处理工单。", null, "customer-001"), actor);
+                new ChatRequest("我要转人工客服，请帮我处理当前问题。", null, "customer-001"), actor);
         ChatResponse second = controller.chat(
                 new ChatRequest("请转人工客服", first.conversationId(), "customer-001"), actor);
 
@@ -198,7 +479,9 @@ class EchoMindControllerChatRagTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "不要转人工", "无需转人工", "我不想转人工，请继续自助处理",
-            "什么情况下会转人工", "系统显示“请转人工客服”，这是什么意思？"
+            "什么情况下会转人工", "系统显示“请转人工客服”，这是什么意思？",
+            "不要转人工客服，请帮我处理当前问题。", "怎么转人工客服，请帮我处理当前问题。",
+            "“我要转人工客服，请帮我处理当前问题。”"
     })
     void negatedAndMentionedHandoffDoesNotCreateATicket(String message) {
         stubUnrecognizedChat();
@@ -369,7 +652,7 @@ class EchoMindControllerChatRagTest {
     private void stubChatBase() {
         when(memoryManager.getContext(anyString(), anyString(), anyString()))
                 .thenReturn(new MemoryContext(List.of(), List.of(), Map.of(), ""));
-        when(intentRecognizer.recognize(anyString(), anyList())).thenReturn(
+        when(intentRecognizer.recognize(anyString(), anyList(), anyString())).thenReturn(
                 new IntentResult(
                         IntentCategory.QUERY,
                         0.93,
@@ -401,10 +684,36 @@ class EchoMindControllerChatRagTest {
 
     private void stubUnrecognizedChat() {
         stubChatBase();
-        when(intentRecognizer.recognize(anyString(), anyList())).thenReturn(
+        when(intentRecognizer.recognize(anyString(), anyList(), anyString())).thenReturn(
                 new IntentResult(
                         IntentCategory.OTHER, 0.0, UrgencyLevel.LOW, "other",
                         Map.of(), "no provider", 1, Map.of()));
+    }
+
+    private void stubImplicitTechnicalChat(IntentCategory classified) {
+        stubChatBase();
+        when(intentRecognizer.recognize(anyString(), anyList(), anyString())).thenReturn(new IntentResult(
+                classified, 0.8, UrgencyLevel.MEDIUM, "technical fixture", Map.of(), "test", 1, Map.of()));
+    }
+
+    private static RetrievalHit rankedTechnicalFixture(String question, String key, String title, String content) {
+        KnowledgeChunk chunk = new KnowledgeChunk(
+                "chunk-" + key, "doc-" + key, 2, 0, title, content, null, "fixture", "fixture",
+                0, content.length(), "a".repeat(64), KnowledgeVisibility.TENANT, null, new double[]{1, 0});
+        var raw = new RetrievalHit(chunk, 0, 0.01, Integer.MAX_VALUE, 1, 0.016, 0);
+        return new HeuristicReranker().rerank(question, List.of(raw), 1).getFirst();
+    }
+
+    private static KnowledgeRetrievalResult technicalFixtureResult(
+            String question, List<String> degradation, RetrievalHit... hits) {
+        List<KnowledgeCitation> citations = java.util.stream.IntStream.range(0, hits.length).mapToObj(index -> {
+            RetrievalHit hit = hits[index];
+            KnowledgeChunk chunk = hit.chunk();
+            return new KnowledgeCitation("citation-" + (index + 1), chunk.chunkId(), chunk.documentId(),
+                    chunk.documentTitle(), chunk.versionNumber(), null, chunk.sectionTitle(), chunk.headingPath(),
+                    chunk.content(), 0, chunk.content().length(), hit.rerankScore());
+        }).toList();
+        return new KnowledgeRetrievalResult(question, List.of(hits), citations, degradation, 15);
     }
 
     private static KnowledgeRetrievalResult retrievalResult() {

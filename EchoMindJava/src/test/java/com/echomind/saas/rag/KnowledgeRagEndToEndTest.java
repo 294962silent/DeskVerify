@@ -238,7 +238,7 @@ class KnowledgeRagEndToEndTest {
 
         when(memoryManager.getContext(anyString(), anyString(), anyString()))
                 .thenReturn(new MemoryContext(List.of(), List.of(), Map.of(), ""));
-        when(intentRecognizer.recognize(anyString(), anyList())).thenReturn(
+        when(intentRecognizer.recognize(anyString(), anyList(), anyString())).thenReturn(
                 new IntentResult(
                         IntentCategory.QUERY,
                         0.95,

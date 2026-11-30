@@ -3,6 +3,7 @@ package com.echomind.intent;
 import com.echomind.llm.LlmGateway;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,6 +24,15 @@ import java.util.regex.Pattern;
 public class IntentRecognizer {
 
     private static final double CONFIDENCE_THRESHOLD = 0.5;
+    private static final Pattern TECHNICAL_FAILURE = Pattern.compile(
+            "崩溃|闪退|黑屏|白屏|报错|\\bcrash(?:es|ed|ing)?\\b");
+    private static final List<String> TECHNICAL_SUPPORT_TERMS = List.of(
+            "崩溃", "报错", "无法登录", "登录失败", "闪退", "error code", "crash",
+            "cannot log in", "can't log in", "login failed");
+    private static final List<String> BILLING_SUPPORT_TERMS = List.of(
+            "重复扣款", "重复扣费", "扣了两次", "多扣", "发票", "账单", "支付失败", "退款",
+            "当前订阅", "invoice", "charged twice", "duplicate charge", "payment failed", "refund",
+            "current subscription");
 
     private static final Map<IntentCategory, List<String>> TEMPLATES = Map.ofEntries(
             Map.entry(IntentCategory.QUERY, List.of("我的订单状态是什么？", "如何重置密码？", "快递什么时候到？")),
@@ -79,24 +89,38 @@ public class IntentRecognizer {
 
     private final LlmGateway llmGateway;
     private final ObjectMapper objectMapper;
-    private final Map<String, IntentResult> cache = new ConcurrentHashMap<>();
+    private final IntentCache intentCache;
 
     public IntentRecognizer(LlmGateway llmGateway, ObjectMapper objectMapper) {
+        this(llmGateway, objectMapper, new LocalIntentCache(new IntentCacheProperties()));
+    }
+
+    @Autowired
+    public IntentRecognizer(
+            LlmGateway llmGateway, ObjectMapper objectMapper, IntentCache intentCache) {
         this.llmGateway = llmGateway;
         this.objectMapper = objectMapper;
+        this.intentCache = intentCache;
     }
 
     public IntentResult recognize(String message, List<Map<String, String>> history) {
-        String key = cacheKey(message, history);
-        IntentResult cached = cache.get(key);
+        return recognize(message, history, "default");
+    }
+
+    public IntentResult recognize(
+            String message, List<Map<String, String>> history, String tenantId) {
+        String safeTenant = tenantId == null || tenantId.isBlank() ? "default" : tenantId;
+        long cacheStarted = System.nanoTime();
+        IntentResult cached = intentCache.get(safeTenant, message, history);
         if (cached != null) {
-            return cached;
+            return cached.withLatency(
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - cacheStarted));
         }
         Instant start = Instant.now();
         Map<String, Object> llm = llmRecognize(message, history);
         Map<String, Object> semantic = semanticRecognize(message);
         Map<String, Object> pattern = patternRecognize(message);
-        VoteResult vote = vote(llm, semantic, pattern);
+        VoteResult vote = vote(llm, semantic, pattern, message);
         IntentCategory intent = vote.intent();
         UrgencyLevel urgency = urgency(message, intent);
         IntentResult result = new IntentResult(
@@ -109,11 +133,14 @@ public class IntentRecognizer {
                 Duration.between(start, Instant.now()).toMillis(),
                 vote.sourceScores()
         );
-        if (cache.size() > 1000) {
-            cache.clear();
-        }
-        cache.put(key, result);
+        intentCache.put(safeTenant, message, history, result);
         return result;
+    }
+
+    public static boolean hasTechnicalAndBillingSignals(String message) {
+        String text = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return TECHNICAL_SUPPORT_TERMS.stream().anyMatch(text::contains)
+                && BILLING_SUPPORT_TERMS.stream().anyMatch(text::contains);
     }
 
     private Map<String, Object> llmRecognize(String message, List<Map<String, String>> history) {
@@ -139,7 +166,13 @@ public class IntentRecognizer {
             String json = sliceJsonObject(raw);
             Map<String, Object> data = objectMapper.readValue(json, new TypeReference<>() {
             });
-            data.put("intent", parseIntent(String.valueOf(data.get("intent"))));
+            if (!(data.get("intent") instanceof String intent)
+                    || !(data.get("confidence") instanceof Number confidence)
+                    || !Double.isFinite(confidence.doubleValue())
+                    || confidence.doubleValue() < 0 || confidence.doubleValue() > 1) {
+                throw new IllegalArgumentException("model intent response is invalid");
+            }
+            data.put("intent", IntentCategory.valueOf(intent.toUpperCase(Locale.ROOT)));
             return data;
         } catch (Exception ex) {
             Map<String, Object> fallback = new HashMap<>();
@@ -177,7 +210,7 @@ public class IntentRecognizer {
                 Map.entry(IntentCategory.PAYMENT_ISSUE, List.of("重复扣款", "多扣", "支付失败", "扣费", "payment failed")),
                 Map.entry(IntentCategory.ACCOUNT_SECURITY, List.of("被盗", "异常登录", "重置密码", "两步验证", "安全")),
                 Map.entry(IntentCategory.TECHNICAL_LOGIN, List.of("无法登录", "登录失败", "401", "验证码")),
-                Map.entry(IntentCategory.TECHNICAL_CRASH, List.of("崩溃", "闪退", "500", "报错", "crash"))
+                Map.entry(IntentCategory.TECHNICAL_CRASH, List.of("崩溃", "闪退", "黑屏", "白屏", "500", "报错", "crash"))
         );
         Map<String, Object> specific = bestPatternMatch(msg, specificPatterns);
         if (specific.get("intent") != IntentCategory.OTHER) {
@@ -213,13 +246,21 @@ public class IntentRecognizer {
         return Map.of("intent", best, "confidence", bestScore);
     }
 
-    private VoteResult vote(Map<String, Object> llm, Map<String, Object> semantic, Map<String, Object> pattern) {
+    private VoteResult vote(Map<String, Object> llm, Map<String, Object> semantic,
+            Map<String, Object> pattern, String message) {
         Map<String, Double> sourceScores = new LinkedHashMap<>();
         sourceScores.put("llm", confidence(llm));
         sourceScores.put("embedding", confidence(semantic));
         sourceScores.put("pattern", confidence(pattern));
+        IntentCategory patternIntent = (IntentCategory) pattern.getOrDefault("intent", IntentCategory.OTHER);
+        double patternConfidence = confidence(pattern);
 
         if (Boolean.TRUE.equals(llm.get("failed"))) {
+            String text = normalize(message);
+            if (patternIntent == IntentCategory.TECHNICAL_CRASH && patternConfidence > confidence(semantic)
+                    && TECHNICAL_FAILURE.matcher(text).find() && BILLING_SUPPORT_TERMS.stream().noneMatch(text::contains)) {
+                return new VoteResult(patternIntent, patternConfidence, sourceScores);
+            }
             if (semantic.get("intent") != IntentCategory.OTHER && confidence(semantic) > 0) {
                 return new VoteResult((IntentCategory) semantic.get("intent"), confidence(semantic), sourceScores);
             }
@@ -235,8 +276,6 @@ public class IntentRecognizer {
         Map.Entry<IntentCategory, Double> best = scores.entrySet().stream()
                 .max(Map.Entry.comparingByValue())
                 .orElse(Map.entry(IntentCategory.OTHER, 0.0));
-        IntentCategory patternIntent = (IntentCategory) pattern.getOrDefault("intent", IntentCategory.OTHER);
-        double patternConfidence = confidence(pattern);
         if (GENERIC_INTENTS.contains(best.getKey())
                 && SPECIFIC_INTENTS.contains(patternIntent)
                 && patternConfidence >= 0.5
@@ -326,21 +365,13 @@ public class IntentRecognizer {
         return UrgencyLevel.LOW;
     }
 
-    private IntentCategory parseIntent(String value) {
-        try {
-            return IntentCategory.valueOf(value.toUpperCase(Locale.ROOT));
-        } catch (Exception ex) {
-            return IntentCategory.OTHER;
-        }
-    }
-
     private String sliceJsonObject(String raw) {
         int start = raw.indexOf('{');
         int end = raw.lastIndexOf('}');
         if (start >= 0 && end > start) {
             return raw.substring(start, end + 1);
         }
-        return "{}";
+        throw new IllegalArgumentException("model intent response has no JSON object");
     }
 
     private List<String> charNgrams(String text) {
@@ -367,20 +398,6 @@ public class IntentRecognizer {
 
     private String normalize(String value) {
         return value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
-    }
-
-    private String cacheKey(String message, List<Map<String, String>> history) {
-        StringBuilder key = new StringBuilder(normalize(message));
-        if (history != null && !history.isEmpty()) {
-            int start = Math.max(0, history.size() - 3);
-            for (Map<String, String> item : history.subList(start, history.size())) {
-                key.append('|')
-                        .append(normalize(item.getOrDefault("role", "")))
-                        .append(':')
-                        .append(normalize(item.getOrDefault("content", "")));
-            }
-        }
-        return key.toString();
     }
 
     private String intentGroup(IntentCategory intent) {

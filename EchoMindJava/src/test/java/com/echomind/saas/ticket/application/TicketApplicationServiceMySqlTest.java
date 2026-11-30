@@ -18,6 +18,9 @@ import com.echomind.saas.ticket.domain.TicketStatus;
 import com.echomind.saas.ticket.infrastructure.JdbcTicketRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +105,47 @@ class TicketApplicationServiceMySqlTest {
         assertThat(count("ticket")).isEqualTo(1);
         assertThat(count("ticket_event")).isEqualTo(2);
         assertThat(count("outbox_event")).isEqualTo(1);
+    }
+
+    @Test
+    void overlappingTransactionReplaysTheSameTicketAfterItsEarlierSnapshot() throws Exception {
+        CreateTicketCommand sameCommand = command("idem-overlap", "Same conversation");
+        CountDownLatch inserted = new CountDownLatch(1);
+        CountDownLatch snapshotEstablished = new CountDownLatch(1);
+        CountDownLatch firstCommitted = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                try {
+                    return inTransaction(() -> {
+                        TicketCreationResult created = service.create(sameCommand, customerActor());
+                        inserted.countDown();
+                        await(snapshotEstablished);
+                        return created;
+                    });
+                } finally {
+                    firstCommitted.countDown();
+                }
+            });
+            var duplicate = executor.submit(() -> {
+                await(inserted);
+                return inTransaction(() -> {
+                    assertThat(jdbc.queryForObject("select @@transaction_isolation", String.class))
+                            .isEqualTo("REPEATABLE-READ");
+                    assertThat(count("idempotency_record")).isZero();
+                    snapshotEstablished.countDown();
+                    await(firstCommitted);
+                    return service.create(sameCommand, customerActor());
+                });
+            });
+            TicketCreationResult created = first.get(15, TimeUnit.SECONDS);
+            TicketCreationResult replayed = duplicate.get(15, TimeUnit.SECONDS);
+            assertThat(created.replayed()).isFalse();
+            assertThat(replayed.replayed()).isTrue();
+            assertThat(replayed.ticket().ticketId()).isEqualTo(created.ticket().ticketId());
+        }
+        assertThat(count("ticket")).isOne();
+        assertThat(count("ticket_event")).isEqualTo(2);
+        assertThat(count("outbox_event")).isOne();
     }
 
     @Test
@@ -202,6 +246,15 @@ class TicketApplicationServiceMySqlTest {
 
     private <T> T inTransaction(Supplier<T> action) {
         return transactions.execute(status -> action.get());
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted while coordinating ticket requests", exception);
+        }
     }
 
     private int count(String table) {

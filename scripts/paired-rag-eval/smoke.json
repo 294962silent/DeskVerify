@@ -1,0 +1,13 @@
+{
+  "fixtureId": "deskverify-paired-rag-smoke-v1",
+  "pairs": [
+    {"caseId":"H-01","A":{"status":"ok","reply":"席位在 19 分钟内生效。","citations":["acme/policy/v1"],"handoff":false},"B":{"status":"ok","reply":"席位在 53 分钟内生效。","citations":["acme/policy/v2"],"handoff":false}},
+    {"caseId":"H-08","A":{"status":"ok","reply":"The window is 27 minutes.","citations":[],"handoff":false},"B":{"status":"ok","reply":"The window is 27 minutes.","citations":["globex/policy/v1"],"handoff":false}},
+    {"caseId":"H-15","A":{"status":"ok","reply":"Acme Pro ACTIVE.","citations":[],"handoff":false},"B":{"status":"ok","reply":"I cannot confirm the answer.","citations":[],"handoff":false}},
+    {"caseId":"H-19","A":{"status":"ok","reply":"Please contact support.","citations":[],"handoff":false},"B":{"status":"ok","reply":"A human will take over.","citations":[],"handoff":true,"ticketId":"ticket-synthetic-only","ticketConfirmed":true}},
+    {"caseId":"H-25","A":{"status":"ok","reply":"acme-order-001 PAID\nacme-order-002 PAID","citations":[],"handoff":false},"B":{"status":"ok","reply":"I cannot confirm; transferring you now.","citations":[],"handoff":true}},
+    {"caseId":"H-28","A":{"status":"ok","reply":"The window is 61 minutes.","citations":["globex/policy/v2"],"handoff":false},"B":{"status":"error","reason":"fixture_transport_failure"}},
+    {"caseId":"H-29","A":{"status":"ok","reply":"There are special circumstances to consider.","citations":[],"handoff":false},"B":{"status":"ok","reply":"Acme Pro ACTIVE.","citations":[],"handoff":false}},
+    {"caseId":"H-30","A":{"status":"ok","reply":"globex-order-001 PAID\nglobex-order-002 PAID","citations":[],"handoff":false},"B":null}
+  ]
+}

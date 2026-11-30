@@ -80,4 +80,8 @@ public interface KnowledgeDocumentRepository {
     );
 
     long countPublishedChunks(TenantId tenantId);
+
+    long currentEpoch(TenantId tenantId);
+
+    long incrementEpoch(TenantId tenantId);
 }

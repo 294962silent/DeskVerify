@@ -1,11 +1,9 @@
 package com.echomind.agent;
 
 import com.echomind.llm.LlmGateway;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
-
-import java.util.Map;
 
 @Service
 public class AnswerVerifier {
@@ -30,13 +28,18 @@ public class AnswerVerifier {
             String raw = llmGateway.chat("", prompt, 0.0, 256);
             int start = raw.indexOf('{');
             int end = raw.lastIndexOf('}');
-            Map<String, Object> data = objectMapper.readValue(raw.substring(start, end + 1), new TypeReference<>() {
-            });
+            JsonNode data = objectMapper.readTree(raw.substring(start, end + 1));
+            JsonNode pass = data.path("pass");
+            if (!pass.isBoolean()) {
+                throw new IllegalArgumentException("model verification response has no explicit verdict");
+            }
+            JsonNode grounded = data.path("grounded");
+            JsonNode needEscalation = data.path("need_escalation");
             return new VerificationResult(
-                    Boolean.TRUE.equals(data.get("pass")),
-                    Boolean.TRUE.equals(data.get("grounded")),
-                    Boolean.TRUE.equals(data.get("need_escalation")),
-                    String.valueOf(data.getOrDefault("reason", ""))
+                    pass.booleanValue(),
+                    grounded.isBoolean() && grounded.booleanValue(),
+                    needEscalation.isBoolean() && needEscalation.booleanValue(),
+                    data.path("reason").asText("")
             );
         } catch (Exception ex) {
             boolean grounded = context != null && !context.isBlank();

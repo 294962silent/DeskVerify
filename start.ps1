@@ -114,7 +114,7 @@ if ($hasExistingData) {
     Set-DefaultValue $values "ECHOMIND_JWT_AUDIENCE" "echomind-api"
 }
 
-$values["DESKVERIFY_VERSION"] = "0.1.4"
+$values["DESKVERIFY_VERSION"] = "0.1.5"
 Set-DefaultValue $values "FRONTEND_PORT" "5173"
 Set-DefaultValue $values "BACKEND_PORT" "8080"
 Set-DefaultValue $values "LLM_FALLBACK_ENABLED" "true"

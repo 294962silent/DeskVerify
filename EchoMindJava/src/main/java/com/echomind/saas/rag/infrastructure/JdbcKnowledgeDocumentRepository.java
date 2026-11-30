@@ -344,6 +344,7 @@ public class JdbcKnowledgeDocumentRepository implements KnowledgeDocumentReposit
                     status = 'ACTIVE'
                 where tenant_id = ? and document_id = ?
                 """, versionNumber, tenantId.value(), documentId);
+        incrementEpoch(tenantId);
     }
 
     @Override
@@ -480,6 +481,26 @@ public class JdbcKnowledgeDocumentRepository implements KnowledgeDocumentReposit
                 where c.tenant_id = ?
                 """, Long.class, tenantId.value());
         return count == null ? 0 : count;
+    }
+
+    @Override
+    public long currentEpoch(TenantId tenantId) {
+        List<Long> epochs = jdbc.query("""
+                select epoch
+                from knowledge_tenant_epoch
+                where tenant_id = ?
+                """, (result, row) -> result.getLong("epoch"), tenantId.value());
+        return epochs.isEmpty() ? 0 : epochs.getFirst();
+    }
+
+    @Override
+    public long incrementEpoch(TenantId tenantId) {
+        jdbc.update("""
+                insert into knowledge_tenant_epoch(tenant_id, epoch)
+                values (?, 1)
+                on duplicate key update epoch = epoch + 1
+                """, tenantId.value());
+        return currentEpoch(tenantId);
     }
 
     private KnowledgeDocumentVersion mapVersion(ResultSet result, int row) throws SQLException {

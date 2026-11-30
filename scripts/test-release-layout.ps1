@@ -20,6 +20,7 @@ $requiredFiles = @(
     "docs/RELEASE_WINDOWS_V0_1_2.md",
     "docs/RELEASE_WINDOWS_V0_1_3.md",
     "docs/RELEASE_WINDOWS_V0_1_4.md",
+    "docs/RELEASE_WINDOWS_V0_1_5.md",
     "README.md",
     "LICENSE"
 )

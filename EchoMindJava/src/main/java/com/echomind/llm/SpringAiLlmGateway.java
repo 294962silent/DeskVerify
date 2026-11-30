@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 @Component
 @Import(LlmCredentialFallbackConfiguration.class)
@@ -42,6 +43,13 @@ public class SpringAiLlmGateway implements LlmGateway {
 
     @Override
     public String chat(String systemPrompt, String userPrompt, double temperature, int maxTokens) {
+        return chatWithFallback(systemPrompt, userPrompt, temperature, maxTokens, () -> fallback(userPrompt));
+    }
+
+    @Override
+    public String chatWithFallback(
+            String systemPrompt, String userPrompt, double temperature, int maxTokens,
+            Supplier<String> localFallback) {
         try {
             if (chatModel == null) {
                 throw new IllegalStateException("Spring AI ChatModel is not configured");
@@ -68,7 +76,7 @@ public class SpringAiLlmGateway implements LlmGateway {
                 throw ex;
             }
             log.warn("Spring AI chat failed, using deterministic fallback: {}", ex.getClass().getSimpleName());
-            return fallback(userPrompt);
+            return localFallback.get();
         }
     }
 

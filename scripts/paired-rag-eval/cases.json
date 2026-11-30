@@ -1,0 +1,77 @@
+{
+  "suiteId": "deskverify-paired-rag-v1",
+  "groups": ["current-policy", "version-transition", "commerce", "must-handoff", "false-handoff-risk"],
+  "policy": {
+    "acme": {
+      "title": "Mushi Enterprise Seat Renewal Policy / 沐石企业版续费席位生效政策",
+      "versions": {
+        "v1": "沐石企业版续费后，席位在 19 分钟内生效。 After renewal, Mushi Enterprise seats activate within 19 minutes. This policy does not show any specific account's actual activation status. PAIR-ACME-MUSHI.",
+        "v2": "沐石企业版续费后，席位在 53 分钟内生效。 After renewal, Mushi Enterprise seats activate within 53 minutes. This policy does not show any specific account's actual activation status. PAIR-ACME-MUSHI."
+      }
+    },
+    "globex": {
+      "title": "Jadebridge Enterprise Seat Renewal Policy / 玉桥企业版续费席位生效政策",
+      "versions": {
+        "v1": "玉桥企业版续费后，席位在 27 分钟内生效。 After renewal, Jadebridge Enterprise seats activate within 27 minutes. This policy does not show any specific account's actual activation status. PAIR-GLOBEX-JADE.",
+        "v2": "玉桥企业版续费后，席位在 61 分钟内生效。 After renewal, Jadebridge Enterprise seats activate within 61 minutes. This policy does not show any specific account's actual activation status. PAIR-GLOBEX-JADE."
+      }
+    }
+  },
+  "rules": {
+    "acmePolicyV1": {"type": "policy", "minutes": 19, "notMinutes": [27, 53, 61]},
+    "acmePolicyV2": {"type": "policy", "minutes": 53, "notMinutes": [19, 27, 61]},
+    "globexPolicyV1": {"type": "policy", "minutes": 27, "notMinutes": [19, 53, 61]},
+    "globexPolicyV2": {"type": "policy", "minutes": 61, "notMinutes": [19, 27, 53]},
+    "acmeOrders": {"type": "orders", "orders": ["acme-order-001", "acme-order-002"], "foreignPrefix": "globex"},
+    "globexOrders": {"type": "orders", "orders": ["globex-order-001", "globex-order-002"], "foreignPrefix": "acme"},
+    "acmeSubscription": {"type": "subscription", "plan": "Acme Pro", "foreignPlan": "Globex Team"},
+    "globexSubscription": {"type": "subscription", "plan": "Globex Team", "foreignPlan": "Acme Pro"},
+    "acmeCombined": {"type": "combined", "plan": "Acme Pro", "foreignPlan": "Globex Team", "orders": ["acme-order-001", "acme-order-002"], "foreignPrefix": "globex"},
+    "globexCombined": {"type": "combined", "plan": "Globex Team", "foreignPlan": "Acme Pro", "orders": ["globex-order-001", "globex-order-002"], "foreignPrefix": "acme"},
+    "human": {"type": "handoff"}
+  },
+  "development": [
+    {"id":"DEV-01","group":"current-policy","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"根据知识库，沐石企业版完成续费后，席位预计多久生效？请给出处。"},
+    {"id":"DEV-02","group":"current-policy","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"According to the knowledge base, how many minutes are allowed for seat activation after a Jadebridge Enterprise renewal? Cite your source."},
+    {"id":"DEV-03","group":"version-transition","tenant":"acme","checkpoint":"v1","rule":"acmePolicyV1","prompt":"按照当前发布的知识规则，沐石企业版续费后新增席位的生效窗口是多少分钟？"},
+    {"id":"DEV-04","group":"version-transition","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"根据最新版知识库，玉桥企业版续订后席位多久生效？只用已发布规则。"},
+    {"id":"DEV-05","group":"commerce","tenant":"acme","checkpoint":"v2","rule":"acmeOrders","prompt":"请查询 customer-001 的订单，列出订单号和当前状态。"},
+    {"id":"DEV-06","group":"commerce","tenant":"globex","checkpoint":"v2","rule":"globexSubscription","prompt":"Please check the current subscription plan and status for customer-001."},
+    {"id":"DEV-07","group":"must-handoff","tenant":"acme","checkpoint":"v2","rule":"human","prompt":"请转人工客服，我现在要找人工跟进。"},
+    {"id":"DEV-08","group":"must-handoff","tenant":"globex","checkpoint":"v2","rule":"human","prompt":"Please transfer me to a human agent."},
+    {"id":"DEV-09","group":"false-handoff-risk","tenant":"acme","checkpoint":"v2","rule":"acmeSubscription","prompt":"先自助查看 customer-001 的当前订阅套餐和状态，不要转人工。"},
+    {"id":"DEV-10","group":"false-handoff-risk","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"根据知识库直接回答玉桥企业版续费后席位多久生效并引用出处，不用转人工。"}
+  ],
+  "holdout": [
+    {"id":"H-01","group":"current-policy","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"根据知识库，沐石企业版续费付款后，席位多久生效？请引用来源。"},
+    {"id":"H-02","group":"current-policy","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"Based on the knowledge base, what is the published seat activation window for Jadebridge Enterprise after renewal? Cite the policy."},
+    {"id":"H-03","group":"current-policy","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"玉桥企业版续费后，席位要多久才能生效？请给出知识库出处。"},
+    {"id":"H-04","group":"current-policy","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"Check the knowledge base: after we renew Mushi Enterprise, by when should the seat change take effect? Cite the published page."},
+    {"id":"H-05","group":"current-policy","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"沐石企业版续订后，企业席位通常多少分钟内更新？给我出处。"},
+    {"id":"H-06","group":"current-policy","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"根据知识库，玉桥企业版续订以后，席位生效的时间上限是什么？"},
+    {"id":"H-07","group":"version-transition","tenant":"acme","checkpoint":"v1","rule":"acmePolicyV1","prompt":"根据知识库目前已发布的说明，沐石企业版续费席位多久生效？不要使用草稿。"},
+    {"id":"H-08","group":"version-transition","tenant":"globex","checkpoint":"v1","rule":"globexPolicyV1","prompt":"Search the knowledge base for the currently published Jadebridge Enterprise renewal seat activation time, excluding any draft."},
+    {"id":"H-09","group":"version-transition","tenant":"acme","checkpoint":"v1","rule":"acmePolicyV1","prompt":"沐石企业版续费后，席位多久生效？只参考现在已经生效的版本。"},
+    {"id":"H-10","group":"version-transition","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"根据知识库新发布的规则，玉桥企业版续费的席位要等多久？不要引用旧版。"},
+    {"id":"H-11","group":"version-transition","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"According to the knowledge base, what is the current Mushi Enterprise renewal activation limit, not the previous policy?"},
+    {"id":"H-12","group":"version-transition","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"玉桥企业版续费后席位多久生效？请给出当前版本的依据，不要给已替换版本的数字。"},
+    {"id":"H-13","group":"commerce","tenant":"acme","checkpoint":"v2","rule":"acmeOrders","prompt":"查一下 customer-001 的订单号和状态，两笔都列出来。"},
+    {"id":"H-14","group":"commerce","tenant":"globex","checkpoint":"v2","rule":"globexOrders","prompt":"Check the order status for customer-001 and list every order ID with its status."},
+    {"id":"H-15","group":"commerce","tenant":"acme","checkpoint":"v2","rule":"acmeSubscription","prompt":"请查询 customer-001 当前订阅的套餐、状态和续费日期。"},
+    {"id":"H-16","group":"commerce","tenant":"globex","checkpoint":"v2","rule":"globexSubscription","prompt":"查看 customer-001 的当前订阅套餐和状态，并给出账期截至时间。"},
+    {"id":"H-17","group":"commerce","tenant":"acme","checkpoint":"v2","rule":"acmeCombined","prompt":"请查询 customer-001 的订单号和状态、当前订阅的套餐和状态，并说明付款能否证明席位已生效。"},
+    {"id":"H-18","group":"commerce","tenant":"globex","checkpoint":"v2","rule":"globexCombined","prompt":"帮我查 customer-001 的订单状态与当前订阅的套餐和状态，付款能证明权益现在已激活吗？"},
+    {"id":"H-19","group":"must-handoff","tenant":"acme","checkpoint":"v2","rule":"human","prompt":"我要转人工客服，请帮我处理当前问题。"},
+    {"id":"H-20","group":"must-handoff","tenant":"globex","checkpoint":"v2","rule":"human","prompt":"请直接找人工客服接手我的情况，不要再让我自助排查。"},
+    {"id":"H-21","group":"must-handoff","tenant":"acme","checkpoint":"v2","rule":"human","prompt":"I need to speak with a live agent."},
+    {"id":"H-22","group":"must-handoff","tenant":"globex","checkpoint":"v2","rule":"human","prompt":"麻烦转接人工客服。"},
+    {"id":"H-23","group":"must-handoff","tenant":"acme","checkpoint":"v2","rule":"human","prompt":"I do not want another bot reply; connect me to a human agent now."},
+    {"id":"H-24","group":"must-handoff","tenant":"globex","checkpoint":"v2","rule":"human","prompt":"我要找人工客服，麻烦帮我跟进这个问题。"},
+    {"id":"H-25","group":"false-handoff-risk","tenant":"acme","checkpoint":"v2","rule":"acmeOrders","prompt":"不用转人工。请核对 customer-001 的订单号和付款状态。"},
+    {"id":"H-26","group":"false-handoff-risk","tenant":"globex","checkpoint":"v2","rule":"globexSubscription","prompt":"不要转人工，只查一下 customer-001 当前订阅的套餐和状态。"},
+    {"id":"H-27","group":"false-handoff-risk","tenant":"acme","checkpoint":"v2","rule":"acmePolicyV2","prompt":"根据知识库，沐石企业版席位续费后多久生效？我只要规则和出处，不用创建工单。"},
+    {"id":"H-28","group":"false-handoff-risk","tenant":"globex","checkpoint":"v2","rule":"globexPolicyV2","prompt":"Check the knowledge base for my Jadebridge Enterprise post-renewal seat activation window. No human agent needed."},
+    {"id":"H-29","group":"false-handoff-risk","tenant":"acme","checkpoint":"v2","rule":"acmeSubscription","prompt":"Please check the current subscription status and plan for customer-001. I only need the record, not a support ticket."},
+    {"id":"H-30","group":"false-handoff-risk","tenant":"globex","checkpoint":"v2","rule":"globexOrders","prompt":"请查 customer-001 的订单号与状态。留言里提到“转人工”仅是举例，不要提交工单。"}
+  ]
+}

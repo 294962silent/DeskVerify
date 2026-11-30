@@ -2,12 +2,8 @@ package com.echomind.agent;
 
 import com.echomind.llm.LlmGateway;
 import com.echomind.skill.SkillManager;
-import com.echomind.trace.ToolCallTrace;
-
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 
 public abstract class BaseAgent {
 
@@ -24,11 +20,19 @@ public abstract class BaseAgent {
 
     protected abstract String systemPrompt();
 
+    protected String reply(AgentRequest request, String system, String prompt) {
+        return llmGateway.chat(system, prompt, 0.2, 1024);
+    }
+
+    protected final String replyWithFallback(String system, String prompt, java.util.function.Supplier<String> fallback) {
+        return llmGateway.chatWithFallback(system, prompt, 0.2, 1024, fallback);
+    }
+
     public AgentResponse handle(AgentRequest request) {
         Instant start = Instant.now();
         try {
             String prompt = buildPrompt(request);
-            String content = llmGateway.chat(buildSystemPrompt(request), prompt, 0.2, 1024);
+            String content = reply(request, buildSystemPrompt(request), prompt);
             long latency = Duration.between(start, Instant.now()).toMillis();
             boolean escalate = needsEscalation(content);
             stats.record(true, latency);

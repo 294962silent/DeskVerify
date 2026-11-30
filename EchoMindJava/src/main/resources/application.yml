@@ -60,6 +60,49 @@ echomind:
       hmac-secret: ${ECHOMIND_JWT_HMAC_SECRET}
       issuer: ${ECHOMIND_JWT_ISSUER:echomind-local}
       audience: ${ECHOMIND_JWT_AUDIENCE:echomind-api}
+  rate-limit:
+    enabled: ${ECHOMIND_RATE_LIMIT_ENABLED:true}
+    redis-timeout: ${ECHOMIND_RATE_LIMIT_REDIS_TIMEOUT:250ms}
+    # Set to the maximum number of backend replicas so the local fallback does not multiply the quota.
+    fallback-instance-count: ${ECHOMIND_RATE_LIMIT_FALLBACK_INSTANCES:1}
+    fallback-max-tenants: ${ECHOMIND_RATE_LIMIT_FALLBACK_MAX_TENANTS:10000}
+    chat:
+      limit: ${ECHOMIND_RATE_LIMIT_CHAT:60}
+      window: ${ECHOMIND_RATE_LIMIT_CHAT_WINDOW:1m}
+    search:
+      limit: ${ECHOMIND_RATE_LIMIT_SEARCH:120}
+      window: ${ECHOMIND_RATE_LIMIT_SEARCH_WINDOW:1m}
+    # Optional per-tenant overrides:
+    # tenant-chat:
+    #   acme:
+    #     limit: 120
+    #     window: 1m
+    # tenant-search:
+    #   acme:
+    #     limit: 240
+    #     window: 1m
+    breaker:
+      failure-threshold: ${ECHOMIND_RATE_LIMIT_BREAKER_FAILURES:3}
+      open-duration: ${ECHOMIND_RATE_LIMIT_BREAKER_OPEN:5s}
+  intent-cache:
+    enabled: ${ECHOMIND_INTENT_CACHE_ENABLED:true}
+    ttl: ${ECHOMIND_INTENT_CACHE_TTL:300s}
+    jitter: ${ECHOMIND_INTENT_CACHE_JITTER:60s}
+    recognizer-version: ${ECHOMIND_INTENT_RECOGNIZER_VERSION:v1}
+    max-local-entries: ${ECHOMIND_INTENT_CACHE_MAX_LOCAL_ENTRIES:1000}
+    breaker-failure-threshold: ${ECHOMIND_INTENT_CACHE_BREAKER_FAILURES:3}
+    breaker-open-duration: ${ECHOMIND_INTENT_CACHE_BREAKER_OPEN:5s}
+  rag-cache:
+    enabled: ${ECHOMIND_RAG_CACHE_ENABLED:true}
+    ttl: ${ECHOMIND_RAG_CACHE_TTL:300s}
+    jitter: ${ECHOMIND_RAG_CACHE_JITTER:60s}
+    negative-ttl: ${ECHOMIND_RAG_CACHE_NEGATIVE_TTL:30s}
+    negative-jitter: ${ECHOMIND_RAG_CACHE_NEGATIVE_JITTER:5s}
+    epoch-ttl: ${ECHOMIND_RAG_EPOCH_TTL:5s}
+    lock-ttl: ${ECHOMIND_RAG_CACHE_LOCK_TTL:10s}
+    lock-wait: ${ECHOMIND_RAG_CACHE_LOCK_WAIT:2s}
+    breaker-failure-threshold: ${ECHOMIND_RAG_CACHE_BREAKER_FAILURES:3}
+    breaker-open-duration: ${ECHOMIND_RAG_CACHE_BREAKER_OPEN:5s}
   llm:
     fallback-enabled: ${LLM_FALLBACK_ENABLED:true}
   memory:

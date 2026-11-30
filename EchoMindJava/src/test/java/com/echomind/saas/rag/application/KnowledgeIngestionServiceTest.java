@@ -5,6 +5,7 @@ import com.echomind.saas.identity.domain.ActorRole;
 import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantId;
 import com.echomind.saas.identity.domain.UserId;
+import com.echomind.saas.rag.cache.RagEpochProvider;
 import com.echomind.saas.rag.domain.KnowledgeChunk;
 import com.echomind.saas.rag.domain.KnowledgeDocument;
 import com.echomind.saas.rag.domain.KnowledgeDocumentVersion;
@@ -186,6 +187,43 @@ class KnowledgeIngestionServiceTest {
                 2,
                 3,
                 embeddings.modelName());
+    }
+
+    @Test
+    void publishNotifiesEpochProviderAfterCommit() {
+        KnowledgeDocumentVersion draft = new KnowledgeDocumentVersion(
+                "doc-1",
+                2,
+                KnowledgeVersionStatus.DRAFT,
+                "b".repeat(64),
+                "content",
+                3,
+                embeddings.modelName(),
+                "admin-1",
+                null);
+        KnowledgeDocumentVersion published = new KnowledgeDocumentVersion(
+                "doc-1",
+                2,
+                KnowledgeVersionStatus.PUBLISHED,
+                "b".repeat(64),
+                "content",
+                3,
+                embeddings.modelName(),
+                "admin-1",
+                Instant.parse("2026-11-18T10:00:00Z"));
+        when(repository.findDocument(any(), eq("doc-1"))).thenReturn(Optional.of(
+                new KnowledgeDocument("doc-1", "Policy", "ACTIVE", 1, "admin-1")));
+        when(repository.findVersion(any(), eq("doc-1"), eq(2)))
+                .thenReturn(Optional.of(draft), Optional.of(published));
+        when(repository.currentEpoch(any())).thenReturn(4L);
+        RagEpochProvider epochs = mock(RagEpochProvider.class);
+        KnowledgeIngestionService publisher = new KnowledgeIngestionService(
+                repository, indexBuilder);
+        publisher.setEpochProvider(epochs);
+
+        publisher.publish("doc-1", new PublishKnowledgeVersionCommand(2), admin());
+
+        verify(epochs).publishCommitted(new TenantId("tenant-a"), 4L);
     }
 
     private static ActorScope admin() {

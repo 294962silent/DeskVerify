@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -78,7 +77,8 @@ public class AgentOrchestrator {
             req = req.withIntent(intentResult);
         }
 
-        if (needsClarification(req)) {
+        boolean mixedRequest = hasMixedSupportSignals(req);
+        if (needsClarification(req) && !mixedRequest) {
             OrchestratorResult result = new OrchestratorResult(
                     req.requestId(),
                     "我还不能确定您要处理的是哪类问题。请补充一下是订单物流、退款账单、账户资料，还是技术故障？",
@@ -98,7 +98,7 @@ public class AgentOrchestrator {
             return result;
         }
 
-        RoutingDecision decision = routeDecision(req);
+        RoutingDecision decision = routeDecision(req, mixedRequest);
         if (decision.multiAgent()) {
             return runParallel(req, decision, externalToolCalls, actorScope);
         }
@@ -190,7 +190,7 @@ public class AgentOrchestrator {
         return AgentType.GENERAL;
     }
 
-    private RoutingDecision routeDecision(AgentRequest req) {
+    private RoutingDecision routeDecision(AgentRequest req, boolean mixedRequest) {
         if (req.urgency() == UrgencyLevel.CRITICAL) {
             return new RoutingDecision(AgentType.ESCALATION, List.of(), "紧急度为 CRITICAL，触发升级路由", 1.0);
         }
@@ -205,6 +205,15 @@ public class AgentOrchestrator {
         }
 
         Map<AgentType, Double> scores = domainScores(req);
+        if (mixedRequest) {
+            // Both domains have independent evidence. Keep the score-based order, but run both.
+            AgentType primary = scores.get(AgentType.TECHNICAL) > scores.get(AgentType.BILLING)
+                    ? AgentType.TECHNICAL : AgentType.BILLING;
+            AgentType secondary = primary == AgentType.BILLING ? AgentType.TECHNICAL : AgentType.BILLING;
+            List<AgentType> supporting = List.of(secondary);
+            return new RoutingDecision(primary, supporting, routingReason(req, scores, primary, supporting),
+                    round(Math.max(0.65, Math.min(scores.get(primary), 1.0))));
+        }
         Map<AgentType, Double> availableScores = new EnumMap<>(AgentType.class);
         scores.forEach((agentType, score) -> {
             if (agentType == AgentType.GENERAL || pool.containsKey(agentType)) {
@@ -274,7 +283,8 @@ public class AgentOrchestrator {
         }
 
         long technicalHits = countHits(msg, "崩溃", "报错", "error", "crash", "无法登录", "登录失败", "500", "401", "验证码");
-        long billingHits = countHits(msg, "退款", "退货", "扣款", "发票", "账单", "支付", "订阅", "refund", "invoice", "多扣");
+        long billingHits = countHits(msg, "退款", "退货", "扣款", "扣费", "发票", "账单", "支付",
+                "订阅", "refund", "invoice", "多扣");
         long generalHits = countHits(msg, "订单", "物流", "快递", "配送", "会员", "积分", "咨询", "帮助");
 
         scores.merge(AgentType.TECHNICAL, Math.min(0.45, technicalHits * 0.18), Double::sum);
@@ -319,26 +329,11 @@ public class AgentOrchestrator {
                 + ", scores=[" + scoreText + "]";
     }
 
-    private List<AgentType> collaborationTargets(AgentRequest request) {
-        String msg = request.message() == null ? "" : request.message().toLowerCase(Locale.ROOT);
-        LinkedHashSet<AgentType> targets = new LinkedHashSet<>();
-        if (request.intent() == IntentCategory.TECHNICAL || containsAny(msg, "崩溃", "报错", "error", "crash", "无法登录", "500", "401")) {
-            targets.add(AgentType.TECHNICAL);
+    private boolean hasMixedSupportSignals(AgentRequest request) {
+        if (!pool.containsKey(AgentType.TECHNICAL) || !pool.containsKey(AgentType.BILLING)) {
+            return false;
         }
-        if (request.intent() == IntentCategory.BILLING || request.intent() == IntentCategory.ACCOUNT
-                || containsAny(msg, "退款", "扣款", "发票", "账单", "支付", "订阅", "refund", "invoice")) {
-            targets.add(AgentType.BILLING);
-        }
-        return new ArrayList<>(targets.stream().filter(pool::containsKey).toList());
-    }
-
-    private boolean containsAny(String text, String... keywords) {
-        for (String keyword : keywords) {
-            if (text.contains(keyword)) {
-                return true;
-            }
-        }
-        return false;
+        return IntentRecognizer.hasTechnicalAndBillingSignals(request.message());
     }
 
     private long countHits(String text, String... keywords) {
