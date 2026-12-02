@@ -9,6 +9,8 @@ import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.trace.RequestTraceStore;
 import com.echomind.trace.RequestToolTrace;
 import com.echomind.trace.ToolCallTrace;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -22,6 +24,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 
 @Service
 @LegacySaaSBridge("legacy orchestrator accepts the authenticated actor only for owned trace recording")
@@ -32,6 +36,7 @@ public class AgentOrchestrator {
     private final RequestTraceStore traceStore;
     private final HandoffPolicy handoffPolicy;
     private final HandoffSignalExtractor handoffSignalExtractor;
+    private final Executor executor;
     private final Map<IntentCategory, AgentType> routing = new EnumMap<>(IntentCategory.class);
 
     public AgentOrchestrator(
@@ -40,11 +45,29 @@ public class AgentOrchestrator {
             RequestTraceStore traceStore,
             HandoffPolicy handoffPolicy,
             HandoffSignalExtractor handoffSignalExtractor) {
+        this(
+                intentRecognizer,
+                pool,
+                traceStore,
+                handoffPolicy,
+                handoffSignalExtractor,
+                ForkJoinPool.commonPool());
+    }
+
+    @Autowired
+    public AgentOrchestrator(
+            IntentRecognizer intentRecognizer,
+            Map<AgentType, List<BaseAgent>> pool,
+            RequestTraceStore traceStore,
+            HandoffPolicy handoffPolicy,
+            HandoffSignalExtractor handoffSignalExtractor,
+            @Qualifier("agentTaskExecutor") Executor executor) {
         this.intentRecognizer = intentRecognizer;
         this.pool = pool;
         this.traceStore = traceStore;
         this.handoffPolicy = handoffPolicy;
         this.handoffSignalExtractor = handoffSignalExtractor;
+        this.executor = executor;
         routing.put(IntentCategory.TECHNICAL, AgentType.TECHNICAL);
         routing.put(IntentCategory.TECHNICAL_LOGIN, AgentType.TECHNICAL);
         routing.put(IntentCategory.TECHNICAL_CRASH, AgentType.TECHNICAL);
@@ -141,7 +164,8 @@ public class AgentOrchestrator {
         Instant start = Instant.now();
         List<AgentType> targets = decision.agentTypes();
         List<CompletableFuture<AgentResponse>> futures = targets.stream()
-                .map(type -> CompletableFuture.supplyAsync(() -> execute(req, type)))
+                .map(type -> CompletableFuture.supplyAsync(
+                        () -> execute(req, type), executor))
                 .toList();
         List<AgentResponse> responses = futures.stream().map(CompletableFuture::join).toList();
         List<String> parts = new ArrayList<>();

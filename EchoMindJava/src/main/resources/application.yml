@@ -103,6 +103,22 @@ echomind:
     lock-wait: ${ECHOMIND_RAG_CACHE_LOCK_WAIT:2s}
     breaker-failure-threshold: ${ECHOMIND_RAG_CACHE_BREAKER_FAILURES:3}
     breaker-open-duration: ${ECHOMIND_RAG_CACHE_BREAKER_OPEN:5s}
+  concurrency:
+    rag:
+      core-size: ${ECHOMIND_RAG_EXECUTOR_CORE:8}
+      max-size: ${ECHOMIND_RAG_EXECUTOR_MAX:16}
+      queue-capacity: ${ECHOMIND_RAG_EXECUTOR_QUEUE:500}
+      keep-alive: ${ECHOMIND_RAG_EXECUTOR_KEEP_ALIVE:60s}
+    agent:
+      core-size: ${ECHOMIND_AGENT_EXECUTOR_CORE:8}
+      max-size: ${ECHOMIND_AGENT_EXECUTOR_MAX:16}
+      queue-capacity: ${ECHOMIND_AGENT_EXECUTOR_QUEUE:200}
+      keep-alive: ${ECHOMIND_AGENT_EXECUTOR_KEEP_ALIVE:60s}
+    async:
+      core-size: ${ECHOMIND_ASYNC_EXECUTOR_CORE:4}
+      max-size: ${ECHOMIND_ASYNC_EXECUTOR_MAX:8}
+      queue-capacity: ${ECHOMIND_ASYNC_EXECUTOR_QUEUE:500}
+      keep-alive: ${ECHOMIND_ASYNC_EXECUTOR_KEEP_ALIVE:60s}
   llm:
     fallback-enabled: ${LLM_FALLBACK_ENABLED:true}
   memory:

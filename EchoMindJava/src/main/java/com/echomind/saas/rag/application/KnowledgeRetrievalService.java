@@ -16,6 +16,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,14 +31,25 @@ public class KnowledgeRetrievalService implements KnowledgeRetrieval {
     private final KnowledgeDocumentRepository repository;
     private final EmbeddingProvider embeddings;
     private final Reranker reranker;
+    private final Executor executor;
 
     public KnowledgeRetrievalService(
             KnowledgeDocumentRepository repository,
             EmbeddingProvider embeddings,
             Reranker reranker) {
+        this(repository, embeddings, reranker, ForkJoinPool.commonPool());
+    }
+
+    @Autowired
+    public KnowledgeRetrievalService(
+            KnowledgeDocumentRepository repository,
+            EmbeddingProvider embeddings,
+            Reranker reranker,
+            @Qualifier("ragTaskExecutor") Executor executor) {
         this.repository = Objects.requireNonNull(repository, "repository");
         this.embeddings = Objects.requireNonNull(embeddings, "embeddings");
         this.reranker = Objects.requireNonNull(reranker, "reranker");
+        this.executor = Objects.requireNonNull(executor, "executor");
     }
 
     @Override
@@ -53,7 +68,8 @@ public class KnowledgeRetrievalService implements KnowledgeRetrieval {
 
         CompletableFuture<List<LexicalSearchHit>> lexicalFuture =
                 CompletableFuture.supplyAsync(
-                        () -> repository.lexicalSearch(scope, query, recall));
+                        () -> repository.lexicalSearch(scope, query, recall),
+                        executor);
         CompletableFuture<VectorSearchOutcome> vectorFuture =
                 CompletableFuture.supplyAsync(() -> {
                     List<KnowledgeChunk> chunks = repository.activeChunks(
@@ -93,7 +109,7 @@ public class KnowledgeRetrievalService implements KnowledgeRetrieval {
                                 true,
                                 true);
                     }
-                });
+                }, executor);
 
         List<LexicalSearchHit> lexical = List.of();
         List<ScoredChunk> vector = List.of();

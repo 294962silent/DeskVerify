@@ -702,3 +702,62 @@ echomind:
 - RAG 锁 TTL 10s、等待 2s；若回源超过 10s，可能出现重复回源，但不会返回错误。
 - Module C 的 P95 延迟下降未在生产环境测量；已提供命中/降级指标与 `cache_hit` 轨迹，供发布后观测。
 - 旧版 `/search` 仍未接入限流（与 Module A 的边界一致）。
+
+## 13. 并发执行隔离（2026-12-02）
+
+### 13.1 目标
+
+此前 `KnowledgeRetrievalService` 和 `AgentOrchestrator` 的 `CompletableFuture` 使用公共 `ForkJoinPool`，RAG 的 DB/ONNX CPU 任务与 Agent 的 LLM I/O 任务会互相争抢。现在拆成独立有界线程池，并在队列满时提供背压。
+
+### 13.2 实现
+
+| 线程池 | 默认 core/max/queue | 用途 |
+| --- | --- | --- |
+| `ragTaskExecutor` | 8 / 16 / 500 | MySQL 全文召回 + ONNX 向量召回 |
+| `agentTaskExecutor` | 8 / 16 / 200 | 多 Agent 并行 fan-out |
+| `taskExecutor`（`@Primary`） | 4 / 8 / 500 | `@Async`，如记忆画像更新 |
+
+- 三个池均使用 `CallerRunsPolicy`：队列满时由调用线程执行，形成背压而不是无限堆积。
+- `setWaitForTasksToCompleteOnShutdown(true)` + 10s 等待，避免关停丢任务。
+- `KnowledgeRetrievalService` 注入 `@Qualifier("ragTaskExecutor")`；`AgentOrchestrator` 注入 `@Qualifier("agentTaskExecutor")`。
+- 保留原 3 参 / 5 参构造器，测试和独立调用仍可使用公共池，不破坏现有用例。
+- 配置位于 `echomind.concurrency.rag/agent/async`，支持环境变量覆盖。
+
+### 13.3 配置
+
+```yaml
+echomind:
+  concurrency:
+    rag:
+      core-size: ${ECHOMIND_RAG_EXECUTOR_CORE:8}
+      max-size: ${ECHOMIND_RAG_EXECUTOR_MAX:16}
+      queue-capacity: ${ECHOMIND_RAG_EXECUTOR_QUEUE:500}
+      keep-alive: ${ECHOMIND_RAG_EXECUTOR_KEEP_ALIVE:60s}
+    agent:
+      core-size: ${ECHOMIND_AGENT_EXECUTOR_CORE:8}
+      max-size: ${ECHOMIND_AGENT_EXECUTOR_MAX:16}
+      queue-capacity: ${ECHOMIND_AGENT_EXECUTOR_QUEUE:200}
+      keep-alive: ${ECHOMIND_AGENT_EXECUTOR_KEEP_ALIVE:60s}
+    async:
+      core-size: ${ECHOMIND_ASYNC_EXECUTOR_CORE:4}
+      max-size: ${ECHOMIND_ASYNC_EXECUTOR_MAX:8}
+      queue-capacity: ${ECHOMIND_ASYNC_EXECUTOR_QUEUE:500}
+      keep-alive: ${ECHOMIND_ASYNC_EXECUTOR_KEEP_ALIVE:60s}
+```
+
+### 13.4 验证
+
+| 验证 | 结果 |
+| --- | --- |
+| `ConcurrencyPropertiesTest` | 3/3：默认值、max < core、负 queue/零 keep-alive |
+| `AgentOrchestratorHandoffTest` | 7/7 |
+| `KnowledgeRetrievalServiceTest` | 4/4 |
+| `KnowledgeRagControllerTest` | 7/7 |
+| 全上下文 | `Task6bApplicationContextSecurityTest` 7/7、`KnowledgeRagEndToEndTest` 3/3、`CommerceDemoProfileIntegrationTest` 2/2 |
+| 全量回归 | `mvn -o test`：379 tests, 0 failures, 0 errors, 0 skipped，BUILD SUCCESS（8:50） |
+
+### 13.5 边界
+
+- `CallerRunsPolicy` 会把过载转成请求线程变慢，这是有意的背压；池大小需要结合 HTTP 压测调整。
+- 线程池没有自动传播 MDC/SecurityContext；当前异步任务都显式携带 scope/request 参数，不依赖 ThreadLocal。
+- 旧版 `KnowledgeToolManager` 的 `/search` 仍使用公共池，SaaS `/api/v1/knowledge/search` 已使用 `ragTaskExecutor`。
