@@ -1,5 +1,6 @@
 package com.echomind.saas.ratelimit;
 
+import com.echomind.saas.identity.domain.ActorRole;
 import com.echomind.saas.identity.domain.ActorScope;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,10 +37,24 @@ public final class RateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        RateLimitDecision decision = limiter.acquire(endpoint, actor.tenantId().value());
+        String tenantId = actor.tenantId().value();
+        RateLimitDecision decision = limiter.acquire(endpoint, tenantId);
+        RateLimitEndpoint rejectedEndpoint = endpoint;
+        if (decision.allowed() && endpoint == RateLimitEndpoint.CHAT
+                && actor.hasRole(ActorRole.CUSTOMER)
+                && !actor.hasRole(ActorRole.SUPPORT_AGENT)
+                && !actor.hasRole(ActorRole.TENANT_ADMIN)) {
+            String subject = tenantId + ":" + actor.userId().value();
+            decision = limiter.acquire(RateLimitEndpoint.CHAT_USER, subject);
+            rejectedEndpoint = RateLimitEndpoint.CHAT_USER;
+            if (decision.allowed()) {
+                decision = limiter.acquire(RateLimitEndpoint.CHAT_DAILY, subject);
+                rejectedEndpoint = RateLimitEndpoint.CHAT_DAILY;
+            }
+        }
         setHeaders(response, decision);
         if (!decision.allowed()) {
-            throw new RateLimitExceededException(endpoint, actor.tenantId().value(), decision);
+            throw new RateLimitExceededException(rejectedEndpoint, tenantId, decision);
         }
         return true;
     }

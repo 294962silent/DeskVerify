@@ -15,6 +15,8 @@ public class RateLimitProperties {
     private int fallbackMaxTenants = 10_000;
     private Quota chat = new Quota(60, Duration.ofMinutes(1));
     private Quota search = new Quota(120, Duration.ofMinutes(1));
+    private Quota chatUser = new Quota(10, Duration.ofMinutes(1));
+    private Quota chatDaily = new Quota(100, Duration.ofDays(1));
     private Map<String, Quota> tenantChat = new HashMap<>();
     private Map<String, Quota> tenantSearch = new HashMap<>();
     private Breaker breaker = new Breaker();
@@ -23,6 +25,8 @@ public class RateLimitProperties {
     void validate() {
         requireQuota(chat, "chat");
         requireQuota(search, "search");
+        requireQuota(chatUser, "chat-user");
+        requireQuota(chatDaily, "chat-daily");
         if (tenantChat != null) {
             tenantChat.forEach((tenantId, quota) -> requireQuota(quota, "tenant-chat." + tenantId));
         }
@@ -60,11 +64,17 @@ public class RateLimitProperties {
         Quota override = switch (endpoint) {
             case CHAT -> tenantChat == null ? null : tenantChat.get(tenantId);
             case SEARCH -> tenantSearch == null ? null : tenantSearch.get(tenantId);
+            case CHAT_USER, CHAT_DAILY -> null;
         };
         if (override != null) {
             return override;
         }
-        return endpoint == RateLimitEndpoint.CHAT ? chat : search;
+        return switch (endpoint) {
+            case CHAT -> chat;
+            case SEARCH -> search;
+            case CHAT_USER -> chatUser;
+            case CHAT_DAILY -> chatDaily;
+        };
     }
 
     private static void requireQuota(Quota quota, String name) {
@@ -128,6 +138,22 @@ public class RateLimitProperties {
 
     public void setSearch(Quota search) {
         this.search = search;
+    }
+
+    public Quota getChatUser() {
+        return chatUser;
+    }
+
+    public void setChatUser(Quota chatUser) {
+        this.chatUser = chatUser;
+    }
+
+    public Quota getChatDaily() {
+        return chatDaily;
+    }
+
+    public void setChatDaily(Quota chatDaily) {
+        this.chatDaily = chatDaily;
     }
 
     public Map<String, Quota> getTenantChat() {

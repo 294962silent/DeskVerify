@@ -761,3 +761,54 @@ echomind:
 - `CallerRunsPolicy` 会把过载转成请求线程变慢，这是有意的背压；池大小需要结合 HTTP 压测调整。
 - 线程池没有自动传播 MDC/SecurityContext；当前异步任务都显式携带 scope/request 参数，不依赖 ThreadLocal。
 - 旧版 `KnowledgeToolManager` 的 `/search` 仍使用公共池，SaaS `/api/v1/knowledge/search` 已使用 `ragTaskExecutor`。
+
+## 14. 聊天滥用防护（2026-12-02）
+
+### 14.1 问题
+
+`/chat` 之前只要求“已登录”，安全配置是 `anyRequest().authenticated()`；租户配额是 60/min，单个客户可以把整个租户额度打满。一次普通 chat 可能触发 IntentRecognizer、Agent、AnswerVerifier 多次 LLM 调用，多 Agent 路由还会放大；唯一消息可以绕过意图/RAG 缓存。
+
+### 14.2 实现
+
+- **每用户 burst 配额**：`CUSTOMER` 额外走 `dv:rl:chat-user:{tenant}:{user}`，默认 10/min；租户 60/min 保留。
+- **每用户日配额**：`dv:rl:chat-daily:{tenant}:{user}`，默认 100/day；Redis Lua 滑动窗口，超限 429 + `Retry-After`。
+- **意图白名单**：`ChatPolicy` 在 IntentRecognizer 之后、RAG/Agent 之前执行；`CUSTOMER` 只允许客服业务意图，`OTHER`、`GREETING`、`FEEDBACK` 默认返回固定客服引导，不进入 RAG/Agent。
+- **消息长度**：`ChatRequest.message` 最大 2000 字符，`conversationId` 最大 128。
+- **策略位置**：数据 ACL 已在 Agent 前完成；本次策略门在意图识别之后、`KnowledgeRetrieval`/`AgentOrchestrator` 之前，Agent 仍然不做授权。
+- **支持/管理员**：不受客户意图白名单限制，仍受租户 60/min 配额约束。
+
+### 14.3 配置
+
+```yaml
+echomind:
+  rate-limit:
+    chat-user:
+      limit: ${ECHOMIND_RATE_LIMIT_CHAT_USER:10}
+      window: 1m
+    chat-daily:
+      limit: ${ECHOMIND_RATE_LIMIT_CHAT_DAILY:100}
+      window: 1d
+  chat-policy:
+    enabled: ${ECHOMIND_CHAT_POLICY_ENABLED:true}
+    customer-general-enabled: ${ECHOMIND_CHAT_CUSTOMER_GENERAL_ENABLED:false}
+```
+
+`customer-allowed-intents` 可通过配置覆盖（默认包含 QUERY、订单、物流、退款、发票、支付、账户、技术和转人工等）。如果要更严格，把 `QUERY` 从集合中移除即可。
+
+### 14.4 验证
+
+| 验证 | 结果 |
+| --- | --- |
+| `ChatPolicyTest` | 5/5：客户限制、客服/管理员放行、多角色客服放行、显式开启通用聊天、关闭策略 |
+| `RateLimitPropertiesTest` | 5/5：新增用户 burst/day 默认值与校验 |
+| `RateLimitInterceptorTest` | 8/8：客户 chat 依次检查 tenant、user、daily；search/客服仍只检查租户 |
+| `EchoMindControllerChatRagTest` | 34/34：新增“通用聊天在 Agent 前被拦截”用例 |
+| 全上下文 | `Task6bApplicationContextSecurityTest` 7/7、`KnowledgeRagEndToEndTest` 3/3、`KnowledgeRagControllerTest` 7/7 |
+| 全量回归 | `mvn -o test`：387 tests, 0 failures, 0 errors, 0 skipped，BUILD SUCCESS（11 min 50 s） |
+
+### 14.5 边界
+
+- 意图识别本身仍会调用一次 LLM；用户 burst/day 配额在它之前执行，因此成本有上界。
+- 没有按 token 的日预算；当前用“每用户日消息数 + 租户分钟配额”做近似。后续可在 `LlmGateway` 外层加 token/cost 计数器。
+- `QUERY` 默认保留用于知识库/FAQ；如果产品要求“只允许订单/退款/工单”，需要收紧 `customer-allowed-intents`。
+- 动态 Skills 仍是服务端 `skills/` 内容，不在用户上传入口；本次拦截的是通用聊天意图，允许的客服 Agent 仍可加载业务 Skills。若要彻底关闭，可把 `skills.root-dir` 指向空目录或增加角色级开关。

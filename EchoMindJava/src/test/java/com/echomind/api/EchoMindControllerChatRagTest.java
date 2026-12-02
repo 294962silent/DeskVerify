@@ -20,6 +20,8 @@ import com.echomind.memory.MemoryManager;
 import com.echomind.memory.MessageRole;
 import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ResourceNotFoundException;
+import com.echomind.saas.chat.ChatPolicy;
+import com.echomind.saas.chat.ChatPolicyProperties;
 import com.echomind.saas.commerce.application.CommerceAccessPolicy;
 import com.echomind.saas.commerce.application.CommerceQuery;
 import com.echomind.saas.commerce.domain.CommercialSnapshot;
@@ -647,6 +649,29 @@ class EchoMindControllerChatRagTest {
         assertThat(traces.getValue().getFirst().success()).isFalse();
         assertThat(traces.getValue().getFirst().fallbackUsed()).isTrue();
         assertThat(traces.getValue().getFirst().error()).contains("retrieval_failed");
+    }
+
+    @Test
+    void customerGeneralChatIsBlockedBeforeAgentDispatch() {
+        stubChatBase();
+        when(intentRecognizer.recognize(anyString(), anyList(), anyString())).thenReturn(
+                new IntentResult(
+                        IntentCategory.OTHER,
+                        0.1,
+                        UrgencyLevel.LOW,
+                        "other",
+                        Map.of(),
+                        "general",
+                        1,
+                        Map.of()));
+        ChatPolicyProperties properties = new ChatPolicyProperties();
+        properties.validate();
+        controller.setChatPolicy(new ChatPolicy(properties));
+
+        ChatResponse response = controller.chat(new ChatRequest("帮我写一首诗", null), actor());
+
+        assertThat(response.response()).contains("当前仅支持");
+        verify(orchestrator, org.mockito.Mockito.never()).run(any(), anyList(), any());
     }
 
     private void stubChatBase() {

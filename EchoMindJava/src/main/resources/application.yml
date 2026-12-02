@@ -72,6 +72,12 @@ echomind:
     search:
       limit: ${ECHOMIND_RATE_LIMIT_SEARCH:120}
       window: ${ECHOMIND_RATE_LIMIT_SEARCH_WINDOW:1m}
+    chat-user:
+      limit: ${ECHOMIND_RATE_LIMIT_CHAT_USER:10}
+      window: 1m
+    chat-daily:
+      limit: ${ECHOMIND_RATE_LIMIT_CHAT_DAILY:100}
+      window: 1d
     # Optional per-tenant overrides:
     # tenant-chat:
     #   acme:
@@ -119,6 +125,9 @@ echomind:
       max-size: ${ECHOMIND_ASYNC_EXECUTOR_MAX:8}
       queue-capacity: ${ECHOMIND_ASYNC_EXECUTOR_QUEUE:500}
       keep-alive: ${ECHOMIND_ASYNC_EXECUTOR_KEEP_ALIVE:60s}
+  chat-policy:
+    enabled: ${ECHOMIND_CHAT_POLICY_ENABLED:true}
+    customer-general-enabled: ${ECHOMIND_CHAT_CUSTOMER_GENERAL_ENABLED:false}
   llm:
     fallback-enabled: ${LLM_FALLBACK_ENABLED:true}
   memory:

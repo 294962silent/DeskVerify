@@ -23,6 +23,7 @@ import com.echomind.memory.MessageRole;
 import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ResourceNotFoundException;
 import com.echomind.saas.architecture.LegacySaaSBridge;
+import com.echomind.saas.chat.ChatPolicy;
 import com.echomind.saas.evaluation.api.GoldenRagEvaluationRequest;
 import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantScopedActorKey;
@@ -43,6 +44,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
@@ -60,6 +62,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -111,6 +114,7 @@ public class EchoMindController {
     private final PrometheusMeterRegistry prometheusMeterRegistry;
     private final ChatSupportActions chatSupportActions;
     private final RequestTraceStore traceStore;
+    private ChatPolicy chatPolicy;
 
     public EchoMindController(
             AgentOrchestrator orchestrator,
@@ -144,6 +148,11 @@ public class EchoMindController {
         this.prometheusMeterRegistry = prometheusMeterRegistry;
         this.chatSupportActions = chatSupportActions;
         this.traceStore = traceStore;
+    }
+
+    @Autowired(required = false)
+    public void setChatPolicy(ChatPolicy chatPolicy) {
+        this.chatPolicy = chatPolicy;
     }
 
     @GetMapping("/health")
@@ -184,6 +193,25 @@ public class EchoMindController {
                 .toList();
         IntentResult intentResult = intentRecognizer.recognize(
                 request.message(), history, actorScope.tenantId().value());
+        if (chatPolicy != null) {
+            Optional<String> rejection = chatPolicy.rejection(actorScope, intentResult.intent());
+            if (rejection.isPresent()) {
+                return supportAnswer(
+                        new ChatSupportActions.Result(
+                                IntentCategory.OTHER,
+                                rejection.get(),
+                                "chat_policy_restricted",
+                                null,
+                                null,
+                                null),
+                        request,
+                        actorScope,
+                        actorKey,
+                        conversationId,
+                        requestId,
+                        started);
+            }
+        }
         boolean useKnowledge = !mixedSupport && shouldUseKnowledge(intentResult.intent());
         KnowledgeRetrievalResult knowledge = useKnowledge
                 ? admitImplicitTechnicalEvidence(request.message(), intentResult.intent(),

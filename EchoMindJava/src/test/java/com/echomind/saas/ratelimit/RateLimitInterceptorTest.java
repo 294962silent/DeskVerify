@@ -8,9 +8,10 @@ import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantId;
 import com.echomind.saas.identity.domain.UserId;
 import com.echomind.saas.identity.security.ActorScopeAuthentication;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -20,12 +21,12 @@ import org.springframework.web.method.HandlerMethod;
 
 class RateLimitInterceptorTest {
 
-    private final AtomicReference<RateLimitEndpoint> calledEndpoint = new AtomicReference<>();
+    private final List<RateLimitEndpoint> calledEndpoints = new CopyOnWriteArrayList<>();
     private final AtomicInteger calls = new AtomicInteger();
     private volatile RateLimitDecision decision = RateLimitDecision.allowed(60, 59, false);
     private final RateLimitInterceptor interceptor = new RateLimitInterceptor((endpoint, tenantId) -> {
         calls.incrementAndGet();
-        calledEndpoint.set(endpoint);
+        calledEndpoints.add(endpoint);
         return decision;
     });
 
@@ -41,9 +42,25 @@ class RateLimitInterceptorTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThat(interceptor.preHandle(request, response, handler())).isTrue();
-        assertThat(calledEndpoint.get()).isEqualTo(RateLimitEndpoint.CHAT);
+        assertThat(calledEndpoints).containsExactly(
+                RateLimitEndpoint.CHAT,
+                RateLimitEndpoint.CHAT_USER,
+                RateLimitEndpoint.CHAT_DAILY);
+        assertThat(calls.get()).isEqualTo(3);
         assertThat(response.getHeader("X-RateLimit-Limit")).isEqualTo("60");
         assertThat(response.getHeader("X-RateLimit-Remaining")).isEqualTo("59");
+    }
+
+    @Test
+    void supportChatOnlyUsesTenantQuota() throws Exception {
+        authenticate(ActorRole.SUPPORT_AGENT);
+
+        interceptor.preHandle(
+                new MockHttpServletRequest("POST", "/chat"),
+                new MockHttpServletResponse(),
+                handler());
+
+        assertThat(calledEndpoints).containsExactly(RateLimitEndpoint.CHAT);
     }
 
     @Test
@@ -56,9 +73,25 @@ class RateLimitInterceptorTest {
 
         assertThatThrownBy(() -> interceptor.preHandle(request, response, handler()))
                 .isInstanceOf(RateLimitExceededException.class);
-        assertThat(calledEndpoint.get()).isEqualTo(RateLimitEndpoint.SEARCH);
+        assertThat(calledEndpoints).containsExactly(RateLimitEndpoint.SEARCH);
         assertThat(response.getHeader("Retry-After")).isEqualTo("2");
         assertThat(response.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
+    }
+
+    @Test
+    void rejectsWhenCustomerBurstQuotaExceeded() throws Exception {
+        authenticate();
+        RateLimitInterceptor limited = new RateLimitInterceptor((endpoint, tenantId) ->
+                endpoint == RateLimitEndpoint.CHAT_USER
+                        ? new RateLimitDecision(false, 10, 0, 500, false)
+                        : RateLimitDecision.allowed(60, 59, false));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> limited.preHandle(
+                new MockHttpServletRequest("POST", "/chat"), response, handler()))
+                .isInstanceOf(RateLimitExceededException.class);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("1");
+        assertThat(response.getHeader("X-RateLimit-Limit")).isEqualTo("10");
     }
 
     @Test
@@ -99,10 +132,14 @@ class RateLimitInterceptorTest {
     }
 
     private static void authenticate() {
+        authenticate(ActorRole.CUSTOMER);
+    }
+
+    private static void authenticate(ActorRole... roles) {
         ActorScope scope = new ActorScope(
                 new UserId("user-1"),
                 new TenantId("tenant-a"),
-                Set.of(ActorRole.CUSTOMER),
+                Set.of(roles),
                 Set.of("customer-1"),
                 "request-1");
         SecurityContextHolder.getContext().setAuthentication(new ActorScopeAuthentication(scope));
