@@ -1,5 +1,6 @@
 package com.echomind.saas.api.error;
 
+import com.echomind.saas.conversation.application.ConversationNotFoundException;
 import com.echomind.saas.identity.application.InvalidCredentialsException;
 import com.echomind.saas.identity.application.InvalidRefreshTokenException;
 import com.echomind.saas.identity.application.TenantAccessDeniedException;
@@ -14,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +40,24 @@ public final class GlobalApiExceptionHandler {
         logDiagnostic(request, exception);
         return response(HttpStatus.NOT_FOUND, ErrorCode.RESOURCE_NOT_FOUND,
                 "resource not found", request, false);
+    }
+
+    @ExceptionHandler(ConversationNotFoundException.class)
+    ResponseEntity<ApiErrorResponse> conversationNotFound(
+            ConversationNotFoundException exception,
+            HttpServletRequest request) {
+        logDiagnostic(request, exception);
+        return response(HttpStatus.NOT_FOUND, ErrorCode.CONVERSATION_NOT_FOUND,
+                "conversation not found", request, false);
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<ApiErrorResponse> storageUnavailable(
+            DataAccessException exception,
+            HttpServletRequest request) {
+        logDiagnostic(request, exception);
+        return response(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.STORAGE_UNAVAILABLE,
+                "storage temporarily unavailable", request, true);
     }
 
     @ExceptionHandler(TenantAccessDeniedException.class)

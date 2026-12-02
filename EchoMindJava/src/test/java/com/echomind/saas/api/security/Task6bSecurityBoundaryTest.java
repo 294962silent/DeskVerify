@@ -20,6 +20,7 @@ import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ApiAccessDeniedHandler;
 import com.echomind.saas.api.error.ApiAuthenticationEntryPoint;
 import com.echomind.saas.api.error.GlobalApiExceptionHandler;
+import com.echomind.saas.conversation.application.ConversationService;
 import com.echomind.saas.identity.application.ActorScopeResolver;
 import com.echomind.saas.identity.domain.ActorRole;
 import com.echomind.saas.identity.domain.ActorScope;
@@ -141,6 +142,9 @@ class Task6bSecurityBoundaryTest {
 
     @MockitoBean
     private RequestTraceStore requestTraceStore;
+
+    @MockitoBean
+    private ConversationService conversationService;
 
     @BeforeEach
     void stubChatDependencies() {

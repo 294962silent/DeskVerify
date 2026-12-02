@@ -27,8 +27,8 @@ DeskVerify 的 Java/Spring 后端负责客服对话、租户与角色授权、�
 | 应用和构建 | Java 21、Spring Boot 3.5、Spring AI 1.1、Maven Wrapper |
 | 对话 | Anthropic / DeepSeek，可选本地降级；General、Technical、Billing Agent |
 | 检索 | MySQL ngram FULLTEXT、BGE FP32 ONNX、RRF、rerank 和结构化引用 |
-| 业务持久化 | MySQL 租户/授权、Commerce、工单、知识文档及版本 |
-| 记忆 | Redis 工作记忆；`/app/data/java` 中的本地 JSON 保存情景记忆和画像 |
+| 业务持久化 | MySQL 租户/授权、会话历史、Commerce、工单、知识文档及版本 |
+| 记忆 | Redis 工作记忆 + MySQL 会话时间线；`/app/data/java` 中的本地 JSON 保存情景记忆和画像 |
 | 可观测性 | Spring Boot Actuator、Micrometer、Prometheus 指标、Springdoc OpenAPI |
 
 默认 `anthropic,demo` profile 启用合成 Commerce 种子。可在根目录 `.env` 切换到
@@ -69,6 +69,9 @@ POST /chat
 | POST | `/api/v1/auth/refresh` | 轮换刷新令牌 |
 | POST | `/api/v1/auth/logout` | 撤销刷新令牌 |
 | GET | `/api/v1/auth/me` | 当前用户、租户、角色和客户范围 |
+| GET | `/api/v1/conversations` | 当前用户最近会话，游标分页 |
+| GET | `/api/v1/conversations/{id}/messages` | 会话历史，游标分页 |
+| DELETE | `/api/v1/conversations/{id}` | 软删除当前用户的会话 |
 | POST | `/chat` | 对话，响应包含 `citations` 和 `retrieval_degraded_modes` |
 | POST | `/api/v1/knowledge/search` | 租户与 ACL 范围内的版本化知识检索 |
 | GET | `/api/v1/commerce/customers/{customerId}` | 客户、订阅、订单和发票 |

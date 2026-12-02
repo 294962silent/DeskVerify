@@ -113,7 +113,8 @@ class EchoMindControllerChatRagTest {
             new ObjectMapper(),
             mock(PrometheusMeterRegistry.class),
             new ChatSupportActions(commerce, new CommerceAccessPolicy(), tickets, new HandoffPolicy()),
-            traceStore);
+            traceStore,
+            mock(com.echomind.saas.conversation.application.ConversationService.class));
 
     @Test
     void currentSubscriptionReadsActualAuthorizedRecordWithoutInvokingModel() {

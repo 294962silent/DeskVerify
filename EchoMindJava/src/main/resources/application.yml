@@ -59,6 +59,9 @@ echomind:
     access-token-ttl: ${ECHOMIND_AUTH_ACCESS_TOKEN_TTL:15m}
     refresh-token-ttl: ${ECHOMIND_AUTH_REFRESH_TOKEN_TTL:7d}
     refresh-retention: ${ECHOMIND_AUTH_REFRESH_RETENTION:30d}
+  conversation:
+    stale-pending-minutes: ${ECHOMIND_CONVERSATION_STALE_PENDING_MINUTES:10}
+    cleanup-interval-ms: ${ECHOMIND_CONVERSATION_CLEANUP_INTERVAL_MS:300000}
   security:
     jwt:
       hmac-secret: ${ECHOMIND_JWT_HMAC_SECRET}

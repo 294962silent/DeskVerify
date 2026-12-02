@@ -45,7 +45,7 @@
         </div>
         <div class="heading-actions">
           <span class="session-label">{{ settings.conversationId || '新会话' }}</span>
-          <button class="quiet-button" @click="clearConversation">清空</button>
+          <button class="quiet-button" :disabled="busy" @click="newConversation">新会话</button>
         </div>
       </div>
 
@@ -60,6 +60,17 @@
           </div>
 
           <div class="messages" ref="messageList">
+            <div v-if="historyError" class="history-error" role="alert">
+              {{ historyError }}
+              <button class="inline-link" @click="retryHistory">重试</button>
+            </div>
+            <button
+              v-if="historyCursor"
+              class="history-more"
+              :disabled="historyLoading"
+              @click="loadOlderMessages"
+            >{{ historyLoading ? '加载中...' : '加载更早消息' }}</button>
+            <div v-if="historyLoading && messages.length === 0" class="history-loading">会话历史加载中...</div>
             <article v-for="item in messages" :key="item.id" :class="['message', item.role]">
               <div class="message-meta">
                 <span>{{ item.role === 'user' ? '你' : currentBackend.label + ' Agent' }}</span>
@@ -131,13 +142,50 @@
             ></textarea>
             <div class="composer-bottom">
               <span>⌘ / Ctrl + Enter 发送</span>
-              <button type="submit" :disabled="busy || !draft.trim()">{{ busy ? '处理中' : '发送' }}</button>
+              <button type="submit" :disabled="busy || historyLoading || !draft.trim()">{{ busy ? '处理中' : (historyLoading ? '加载中' : '发送') }}</button>
             </div>
           </form>
         </section>
 
         <aside class="chat-sidebar" ref="sidebarRef">
           <div class="chat-sidebar-scroll">
+            <section class="side-card conversation-card">
+              <div class="card-heading">
+                <div>
+                  <span class="kicker">Conversations</span>
+                  <h2>历史会话</h2>
+                </div>
+                <button class="quiet-button compact-button" :disabled="busy" @click="newConversation">新建</button>
+              </div>
+              <p v-if="conversationsError" class="conversation-error" role="alert">
+                {{ conversationsError }}
+                <button class="inline-link" @click="loadConversations(true)">重试</button>
+              </p>
+              <div v-if="conversationsLoading && !conversations.length" class="conversation-empty">加载中...</div>
+              <div v-else-if="!conversations.length" class="conversation-empty">还没有历史会话</div>
+              <div v-else class="conversation-list">
+                <button
+                  v-for="item in conversations"
+                  :key="item.conversation_id"
+                  :class="['conversation-item', { active: item.conversation_id === settings.conversationId }]"
+                  :disabled="busy"
+                  @click="selectConversation(item.conversation_id)"
+                >
+                  <span class="conversation-title">{{ item.title || '新会话' }}</span>
+                  <span class="conversation-meta">
+                    {{ formatConversationTime(item.last_message_at) }}
+                    <template v-if="item.message_count"> · {{ item.message_count }} 条</template>
+                  </span>
+                </button>
+              </div>
+              <button
+                v-if="conversationCursor"
+                class="quiet-button conversation-more"
+                :disabled="conversationsLoading"
+                @click="loadConversations(false)"
+              >{{ conversationsLoading ? '加载中...' : '加载更多' }}</button>
+            </section>
+
             <section class="side-card session-card">
               <div class="card-heading">
                 <div>
@@ -492,8 +540,11 @@ import {
   addKnowledge,
   backendMeta,
   createInitialSettings,
+  deleteConversation,
   reloadSkills,
   requestChat,
+  requestConversationMessages,
+  requestConversations,
   requestGoldenRagMarkdown,
   requestHealth,
   requestKnowledgeStats,
@@ -534,6 +585,13 @@ const authState = ref('loading')
 const authError = ref('')
 const activeView = ref('chat')
 const messages = ref([])
+const conversations = ref([])
+const conversationCursor = ref('')
+const conversationsLoading = ref(false)
+const conversationsError = ref('')
+const historyCursor = ref('')
+const historyLoading = ref(false)
+const historyError = ref('')
 const draft = ref('')
 const busy = ref(false)
 const healthOk = ref(false)
@@ -553,6 +611,8 @@ const lastTrace = ref(null)
 const toast = ref('')
 let toastTimer
 let messageSequence = 0
+let historySequence = 0
+let conversationsSequence = 0
 let sidebarObserver
 
 const evaluation = createEvaluationSession({
@@ -632,6 +692,7 @@ async function restoreSession() {
     applyProfile(profile)
     authState.value = 'authenticated'
     await refreshConsole()
+    await hydrateConversationState()
   } catch {
     clearSession()
     authSession.value = null
@@ -650,11 +711,13 @@ function applyProfile(profile) {
 async function handleAuthenticated(session) {
   saveAccessToken(session.access_token || session.accessToken || getAccessToken())
   authError.value = ''
+  clearChatState()
   applyProfile(session)
   authState.value = 'authenticated'
   await nextTick()
   updateSidebarHeight()
   await refreshConsole()
+  await loadConversations(true)
 }
 
 async function handleExternalToken(token) {
@@ -663,11 +726,13 @@ async function handleExternalToken(token) {
   authError.value = ''
   try {
     const profile = await requestMe(settings.backend, settings)
+    clearChatState()
     applyProfile(profile)
     authState.value = 'authenticated'
     await nextTick()
     updateSidebarHeight()
     await refreshConsole()
+    await loadConversations(true)
   } catch {
     clearSession()
     authSession.value = null
@@ -690,11 +755,26 @@ function handleSessionExpired() {
   clearSession()
   authSession.value = null
   accessToken.value = ''
+  clearConversationState()
+  authState.value = 'anonymous'
+  authError.value = '会话已过期，请重新登录。'
+}
+
+function clearChatState() {
+  settings.conversationId = ''
   messages.value = []
   lastResponse.value = null
   lastTrace.value = null
-  authState.value = 'anonymous'
-  authError.value = '会话已过期，请重新登录。'
+  historyCursor.value = ''
+  historyError.value = ''
+  persist()
+}
+
+function clearConversationState() {
+  clearChatState()
+  conversations.value = []
+  conversationCursor.value = ''
+  conversationsError.value = ''
 }
 
 function normalizeSession(profile) {
@@ -778,13 +858,14 @@ async function reloadSkillSet() {
 
 async function sendMessage() {
   const content = draft.value.trim()
-  if (!content || busy.value) return
+  if (!content || busy.value || historyLoading.value) return
   messages.value.push({ id: createMessageId(), role: 'user', content })
   draft.value = ''
   busy.value = true
   try {
     const response = await requestChat(settings.backend, settings, content, ticketCustomerId.value)
-    if (response.conversationId && !settings.conversationId) {
+    if (response.conversationId && response.conversationId !== settings.conversationId) {
+      if (!settings.conversationId) historyCursor.value = ''
       settings.conversationId = response.conversationId
       persist()
     }
@@ -801,8 +882,22 @@ async function sendMessage() {
       trace: lastTrace.value?.trace || null
     })
     await loadMonitor()
+    await loadConversations(true)
   } catch (error) {
-    messages.value.push({ id: createMessageId(), role: 'assistant', content: error.message, meta: '请求失败' })
+    if (error?.status === 404 && error?.code === 'CONVERSATION_NOT_FOUND') {
+      settings.conversationId = ''
+      historyCursor.value = ''
+      persist()
+      messages.value.push({
+        id: createMessageId(),
+        role: 'assistant',
+        content: '当前会话已失效，已为你新建会话，请重新发送。',
+        meta: '会话不存在'
+      })
+      await loadConversations(true)
+    } else {
+      messages.value.push({ id: createMessageId(), role: 'assistant', content: error.message, meta: '请求失败' })
+    }
   } finally {
     busy.value = false
     await nextTick()
@@ -921,4 +1016,165 @@ function showToast(message) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toast.value = '' }, 2600)
 }
+
+async function hydrateConversationState() {
+  await loadConversations(true)
+  if (!settings.conversationId) return
+  try {
+    await loadConversationHistory(settings.conversationId, true)
+  } catch (error) {
+    if (error?.status === 404) {
+      clearChatState()
+      await loadConversations(true)
+      showToast('原会话不存在，已新建会话')
+    } else {
+      showToast('会话历史加载失败')
+    }
+  }
+}
+
+async function loadConversations(reset = false) {
+  if (conversationsLoading.value) return
+  const requestId = ++conversationsSequence
+  conversationsLoading.value = true
+  conversationsError.value = ''
+  try {
+    const data = await requestConversations(settings.backend, settings, {
+      limit: 20,
+      cursor: reset ? '' : conversationCursor.value
+    })
+    if (requestId !== conversationsSequence) return
+    const items = Array.isArray(data?.items) ? data.items : []
+    conversations.value = reset ? items : [...conversations.value, ...items]
+    conversationCursor.value = data?.next_cursor || ''
+  } catch {
+    if (requestId !== conversationsSequence) return
+    conversationsError.value = '会话列表加载失败'
+  } finally {
+    if (requestId === conversationsSequence) conversationsLoading.value = false
+  }
+}
+
+async function loadConversationHistory(conversationId, reset = true) {
+  if (!conversationId) return
+  const requestId = ++historySequence
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    const data = await requestConversationMessages(
+      settings.backend,
+      settings,
+      conversationId,
+      { limit: 50, cursor: reset ? '' : historyCursor.value }
+    )
+    if (requestId !== historySequence) return
+    const items = (data?.items || []).map(mapHistoryMessage)
+    messages.value = reset ? items : [...items, ...messages.value]
+    historyCursor.value = data?.next_cursor || ''
+    if (reset) {
+      await nextTick()
+      messageList.value?.scrollTo({ top: messageList.value.scrollHeight, behavior: 'auto' })
+    }
+  } catch (error) {
+    if (requestId !== historySequence) return
+    historyError.value = '会话历史加载失败'
+    throw error
+  } finally {
+    if (requestId === historySequence) historyLoading.value = false
+  }
+}
+
+async function selectConversation(conversationId) {
+  if (!conversationId) return
+  if (busy.value) {
+    showToast('请等待当前回复完成')
+    return
+  }
+  if (conversationId === settings.conversationId && messages.value.length > 0) return
+  settings.conversationId = conversationId
+  persist()
+  activeView.value = 'chat'
+  messages.value = []
+  lastResponse.value = null
+  lastTrace.value = null
+  historyCursor.value = ''
+  historyError.value = ''
+  try {
+    await loadConversationHistory(conversationId, true)
+  } catch (error) {
+    if (error?.status === 404) {
+      clearChatState()
+      await loadConversations(true)
+      showToast('会话不存在或无权访问')
+    }
+  }
+}
+
+function newConversation() {
+  if (busy.value) {
+    showToast('请等待当前回复完成')
+    return
+  }
+  clearChatState()
+  activeView.value = 'chat'
+  draft.value = ''
+}
+
+async function retryHistory() {
+  if (busy.value) return
+  if (!settings.conversationId) return
+  try {
+    await loadConversationHistory(settings.conversationId, true)
+  } catch {
+    // The history error state is already visible to the user.
+  }
+}
+
+async function loadOlderMessages() {
+  if (!settings.conversationId || !historyCursor.value || historyLoading.value || busy.value) return
+  const previousHeight = messageList.value?.scrollHeight || 0
+  try {
+    await loadConversationHistory(settings.conversationId, false)
+  } catch {
+    return
+  }
+  await nextTick()
+  if (messageList.value) {
+    messageList.value.scrollTop = messageList.value.scrollHeight - previousHeight
+  }
+}
+
+function mapHistoryMessage(item) {
+  const role = String(item.role || '').toUpperCase() === 'USER' ? 'user' : 'assistant'
+  const citations = Array.isArray(item.citations) ? item.citations : []
+  const meta = []
+  if (role === 'assistant') {
+    if (item.intent) meta.push(item.intent)
+    if (item.agent_type) meta.push(item.agent_type)
+  }
+  if (item.status === 'FAILED') meta.push('处理失败')
+  else if (item.status === 'PENDING') meta.push('处理中')
+  return {
+    id: item.message_id || createMessageId(),
+    role,
+    content: item.content || '',
+    meta: meta.filter(Boolean).join(' · '),
+    citations,
+    degradedModes: [],
+    trace: null
+  }
+}
+
+function formatConversationTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const now = new Date()
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  }
+  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+
+
 </script>

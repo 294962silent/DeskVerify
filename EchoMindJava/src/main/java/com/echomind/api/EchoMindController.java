@@ -24,6 +24,7 @@ import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ResourceNotFoundException;
 import com.echomind.saas.architecture.LegacySaaSBridge;
 import com.echomind.saas.chat.ChatPolicy;
+import com.echomind.saas.conversation.application.ConversationService;
 import com.echomind.saas.evaluation.api.GoldenRagEvaluationRequest;
 import com.echomind.saas.identity.domain.ActorScope;
 import com.echomind.saas.identity.domain.TenantScopedActorKey;
@@ -114,6 +115,7 @@ public class EchoMindController {
     private final PrometheusMeterRegistry prometheusMeterRegistry;
     private final ChatSupportActions chatSupportActions;
     private final RequestTraceStore traceStore;
+    private final ConversationService conversationService;
     private ChatPolicy chatPolicy;
 
     public EchoMindController(
@@ -131,7 +133,8 @@ public class EchoMindController {
             ObjectMapper objectMapper,
             PrometheusMeterRegistry prometheusMeterRegistry,
             ChatSupportActions chatSupportActions,
-            RequestTraceStore traceStore
+            RequestTraceStore traceStore,
+            ConversationService conversationService
     ) {
         this.orchestrator = orchestrator;
         this.intentRecognizer = intentRecognizer;
@@ -148,6 +151,7 @@ public class EchoMindController {
         this.prometheusMeterRegistry = prometheusMeterRegistry;
         this.chatSupportActions = chatSupportActions;
         this.traceStore = traceStore;
+        this.conversationService = conversationService;
     }
 
     @Autowired(required = false)
@@ -173,6 +177,8 @@ public class EchoMindController {
                 ? UUID.randomUUID().toString()
                 : request.conversationId();
         String requestId = UUID.randomUUID().toString().substring(0, 8);
+        conversationService.begin(actorScope, conversationId, request.message(), requestId);
+        try {
         var action = chatSupportActions.handle(
                 request.message(), request.customerId(), conversationId, actorScope);
         if (action.isPresent()) {
@@ -251,7 +257,7 @@ public class EchoMindController {
                 : handoff != null && handoff.ticketId() != null;
         rememberTurn(actorKey, conversationId, request.message(), answer);
         memoryManager.updateProfile(actorKey, conversationId);
-        return new ChatResponse(
+        ChatResponse response = new ChatResponse(
                 conversationId,
                 result.requestId(),
                 answer,
@@ -277,6 +283,12 @@ public class EchoMindController {
                 knowledge.degradedModes(),
                 handoff == null ? null : handoff.ticketId()
         );
+        completeConversationTurn(actorScope, response);
+        return response;
+        } catch (RuntimeException exception) {
+            conversationService.failTurn(actorScope, conversationId, requestId);
+            throw exception;
+        }
     }
 
     private ChatSupportActions.Result handleRejectedHandoff(
@@ -339,11 +351,13 @@ public class EchoMindController {
                 requestId, null, "chat", actorKey, conversationId, intent, group, agent, agent,
                 List.of(), calls.stream().map(ToolCallTrace::toolName).toList(), calls, false, escalated, latency),
                 actor);
-        return new ChatResponse(
+        ChatResponse response = new ChatResponse(
                 conversationId, requestId, action.answer(), intent, group, agent, List.of(agent), agent,
                 List.of(), action.reason(), 1.0, escalated, latency, false, grounded, grounded,
                 action.orderId() == null ? Map.of() : Map.of("order_id", List.of(action.orderId())),
                 1.0, Map.of("deterministic", 1.0), List.of(), List.of(), action.ticketId());
+        completeConversationTurn(actor, response);
+        return response;
     }
 
     private static boolean asksForKnowledgeEvidence(String message) {
@@ -382,11 +396,13 @@ public class EchoMindController {
         traceStore.record(new RequestToolTrace(
                 requestId, null, "chat", actorKey, conversationId, "query", "query", "general", "general",
                 List.of(), List.of(call.toolName()), List.of(call), grounded, false, latency), actor);
-        return new ChatResponse(
+        ChatResponse response = new ChatResponse(
                 conversationId, requestId, answer, "query", "query", "general", List.of("general"),
                 "general", List.of(), reason, 1.0, false, latency, grounded, grounded, grounded,
                 Map.of(), 1.0, Map.of("deterministic", 1.0),
                 cited.stream().map(this::chatCitation).toList(), knowledge.degradedModes(), null);
+        completeConversationTurn(actor, response);
+        return response;
     }
 
     private static ToolCallTrace knowledgeTrace(KnowledgeRetrievalResult knowledge) {
@@ -411,6 +427,30 @@ public class EchoMindController {
     private void rememberTurn(String actorKey, String conversationId, String message, String answer) {
         memoryManager.addMessage(actorKey, conversationId, MessageRole.USER, message);
         memoryManager.addMessage(actorKey, conversationId, MessageRole.ASSISTANT, answer);
+    }
+
+    private void completeConversationTurn(ActorScope actor, ChatResponse response) {
+        try {
+            conversationService.completeTurn(
+                    actor,
+                    response.conversationId(),
+                    response.requestId(),
+                    response.response(),
+                    response.intent(),
+                    response.agentType(),
+                    response.citations());
+        } catch (RuntimeException exception) {
+            LOGGER.warn("conversation_persist_failed conversationId={} requestId={} exceptionClass={}",
+                    response.conversationId(),
+                    response.requestId(),
+                    exception.getClass().getSimpleName());
+            try {
+                conversationService.failTurn(
+                        actor, response.conversationId(), response.requestId());
+            } catch (RuntimeException ignored) {
+                // The chat response must still reach the user.
+            }
+        }
     }
 
     @PostMapping("/search")

@@ -20,6 +20,7 @@ import com.echomind.memory.MemoryManager;
 import com.echomind.monitor.PerformanceMonitor;
 import com.echomind.saas.api.error.ApiAccessDeniedHandler;
 import com.echomind.saas.api.error.ApiAuthenticationEntryPoint;
+import com.echomind.saas.conversation.application.ConversationService;
 import com.echomind.saas.identity.application.ActorScopeResolver;
 import com.echomind.saas.identity.application.TenantAccessDeniedException;
 import com.echomind.saas.identity.domain.ActorRole;
@@ -138,6 +139,9 @@ class AuthenticatedActorBoundaryTest {
 
     @MockitoBean
     private RequestTraceStore requestTraceStore;
+
+    @MockitoBean
+    private ConversationService conversationService;
 
     @BeforeEach
     void setUpControllerDependencies() {

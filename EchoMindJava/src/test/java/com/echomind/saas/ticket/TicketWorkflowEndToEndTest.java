@@ -127,6 +127,9 @@ class TicketWorkflowEndToEndTest {
         jdbc.update("delete from ticket");
         jdbc.update("delete from outbox_event");
         jdbc.update("delete from idempotency_record");
+        jdbc.update("delete from conversation_message");
+        jdbc.update("delete from conversation");
+        jdbc.update("delete from refresh_token");
         jdbc.update("delete from customer_membership");
         jdbc.update("delete from role_binding");
         jdbc.update("delete from tenant_membership");

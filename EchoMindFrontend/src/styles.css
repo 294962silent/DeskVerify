@@ -1601,3 +1601,128 @@ a { color: inherit; }
     padding: 24px 20px;
   }
 }
+
+.conversation-card .card-heading {
+  align-items: center;
+}
+
+.compact-button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.conversation-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.conversation-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  min-height: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+  font-weight: 500;
+}
+
+.conversation-item:hover:not(:disabled) {
+  background: var(--panel-3);
+  box-shadow: none;
+}
+
+.conversation-item.active,
+.conversation-item.active:hover {
+  border-color: rgba(111, 120, 247, 0.55);
+  background: var(--accent-soft);
+}
+
+.conversation-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.conversation-empty,
+.history-loading {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.conversation-error,
+.history-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(241, 107, 118, 0.3);
+  border-radius: 8px;
+  background: var(--red-soft);
+  color: #ffb4ba;
+  font-size: 12px;
+}
+
+.history-error {
+  margin-bottom: 12px;
+}
+
+.inline-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.inline-link:hover:not(:disabled) {
+  background: none;
+  box-shadow: none;
+}
+
+.conversation-more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.history-more {
+  display: block;
+  min-height: 32px;
+  margin: 0 auto 12px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.history-more:hover:not(:disabled) {
+  background: var(--panel-3);
+  box-shadow: none;
+}

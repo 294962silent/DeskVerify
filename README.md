@@ -16,7 +16,7 @@ DeskVerify（原 EchoMind）是一个面向企业 SaaS 客服场景的 RAG Agent
 - **多 Agent 协作**：根据用户意图在通用、技术支持、账单/账户等 Agent 之间路由，并支持人工升级。
 - **RAG 知识库问答**：MySQL ngram FULLTEXT + `bge-small-zh-v1.5` ONNX
   混合检索、RRF、重排、结构化引用和显式降级。
-- **多轮会话记忆**：使用 Redis 保存工作记忆；遗留 JSON 存储仍待迁移，新租户数据已使用 MySQL/Flyway。
+- **多轮会话记忆**：Redis 工作记忆 + MySQL 会话时间线，支持会话列表、历史分页和用户级隔离；遗留 JSON 存储仍待迁移，新租户数据已使用 MySQL/Flyway。
 - **回答质量校验**：对回答进行可信度、知识库依据和人工转接判断。
 - **可重复评测**：保留意图识别、Macro-F1、LLM Judge、baseline 对比，并新增
   `rag-support-golden-v1` 小型方法验证数据集，覆盖 Recall@K、引用命中率、ACL、
@@ -143,6 +143,9 @@ OpenCode Go 密钥不是原生 DeepSeek 密钥，不能用于客服对话。
 | POST | `/api/v1/auth/refresh` | 轮换刷新令牌 |
 | POST | `/api/v1/auth/logout` | 撤销刷新令牌 |
 | GET | `/api/v1/auth/me` | 当前用户、租户、角色和客户范围 |
+| GET | `/api/v1/conversations` | 当前用户最近会话，游标分页 |
+| GET | `/api/v1/conversations/{id}/messages` | 会话历史，游标分页 |
+| DELETE | `/api/v1/conversations/{id}` | 软删除当前用户的会话 |
 | POST | `/chat` | 多 Agent 智能对话 |
 | POST | `/search` | 知识库检索 |
 | POST | `/knowledge/add` | 添加知识库文档 |

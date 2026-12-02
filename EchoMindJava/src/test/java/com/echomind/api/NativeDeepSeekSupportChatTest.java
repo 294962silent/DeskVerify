@@ -180,7 +180,8 @@ class NativeDeepSeekSupportChatTest {
                 mock(EvaluationJobService.class), mock(SkillManager.class), JSON,
                 mock(PrometheusMeterRegistry.class),
                 new ChatSupportActions(mock(CommerceQuery.class), new CommerceAccessPolicy(),
-                        mock(TicketCommands.class), handoff), traces);
+                        mock(TicketCommands.class), handoff), traces,
+                mock(com.echomind.saas.conversation.application.ConversationService.class));
     }
 
     private static final class LoopbackProvider implements AutoCloseable {

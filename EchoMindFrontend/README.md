@@ -4,12 +4,12 @@ DeskVerify 的 Vue 3 + Vite 管理端。
 
 ## 功能
 
-- 客服 Agent 对话、Citation 引用链和检索降级状态
+- 客服 Agent 对话、会话历史、Citation 引用链和检索降级状态
+- 会话新建/切换/历史分页，刷新后恢复
 - 知识库检索、导入、版本发布和迁移
-- Commerce 订单、订阅和发票查询
 - 工单创建、认领、解决、关闭和重开
 - Golden RAG、转人工策略和评测报告
-- Java JWT 会话鉴权
+- 邮箱密码登录、自动刷新、外部 JWT 兼容
 
 ## Release Runtime
 

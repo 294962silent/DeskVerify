@@ -804,7 +804,7 @@ echomind:
 | `RateLimitInterceptorTest` | 8/8：客户 chat 依次检查 tenant、user、daily；search/客服仍只检查租户 |
 | `EchoMindControllerChatRagTest` | 34/34：新增“通用聊天在 Agent 前被拦截”用例 |
 | 全上下文 | `Task6bApplicationContextSecurityTest` 7/7、`KnowledgeRagEndToEndTest` 3/3、`KnowledgeRagControllerTest` 7/7 |
-| 全量回归 | `mvn -o test`：404 tests, 0 failures, 0 errors, 0 skipped，BUILD SUCCESS（9 min 39 s） |
+| 全量回归 | `mvn -o test`：413 tests, 0 failures, 0 errors, 0 skipped，BUILD SUCCESS（9 min 43 s） |
 
 ### 14.5 边界
 

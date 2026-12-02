@@ -13,6 +13,7 @@ export class BackendRequestError extends Error {
     this.name = 'BackendRequestError'
     this.status = response.status
     this.statusText = response.statusText
+    this.code = data?.code || ''
     this.data = data
   }
 }
@@ -56,6 +57,40 @@ export async function requestHealth(type, settings) {
 
 export async function requestMe(type, settings) {
   return requestJson(type, backendMeta(type, settings).baseUrl, '/api/v1/auth/me')
+}
+
+export async function requestConversations(type, settings, { limit = 20, cursor = '' } = {}) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (cursor) params.set('cursor', cursor)
+  return requestJson(
+    type,
+    backendMeta(type, settings).baseUrl,
+    `/api/v1/conversations?${params}`
+  )
+}
+
+export async function requestConversationMessages(
+  type,
+  settings,
+  conversationId,
+  { limit = 50, cursor = '' } = {}
+) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (cursor) params.set('cursor', cursor)
+  return requestJson(
+    type,
+    backendMeta(type, settings).baseUrl,
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}/messages?${params}`
+  )
+}
+
+export async function deleteConversation(type, settings, conversationId) {
+  return requestJson(
+    type,
+    backendMeta(type, settings).baseUrl,
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+    { method: 'DELETE' }
+  )
 }
 
 export async function requestMonitor(type, settings) {

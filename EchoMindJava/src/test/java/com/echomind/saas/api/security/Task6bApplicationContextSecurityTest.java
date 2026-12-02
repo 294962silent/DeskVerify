@@ -137,6 +137,9 @@ class Task6bApplicationContextSecurityTest {
 
     @BeforeEach
     void seedIdentityAndStubLegacyAgentChain() {
+        jdbc.update("delete from conversation_message");
+        jdbc.update("delete from conversation");
+        jdbc.update("delete from refresh_token");
         jdbc.update("delete from customer_membership");
         jdbc.update("delete from role_binding");
         jdbc.update("delete from tenant_membership");
