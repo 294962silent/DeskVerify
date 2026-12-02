@@ -55,6 +55,10 @@ springdoc:
     path: /v3/api-docs
 
 echomind:
+  auth:
+    access-token-ttl: ${ECHOMIND_AUTH_ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${ECHOMIND_AUTH_REFRESH_TOKEN_TTL:7d}
+    refresh-retention: ${ECHOMIND_AUTH_REFRESH_RETENTION:30d}
   security:
     jwt:
       hmac-secret: ${ECHOMIND_JWT_HMAC_SECRET}
@@ -78,6 +82,9 @@ echomind:
     chat-daily:
       limit: ${ECHOMIND_RATE_LIMIT_CHAT_DAILY:100}
       window: 1d
+    auth-login:
+      limit: ${ECHOMIND_RATE_LIMIT_AUTH_LOGIN:10}
+      window: 1m
     # Optional per-tenant overrides:
     # tenant-chat:
     #   acme:

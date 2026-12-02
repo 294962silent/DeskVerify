@@ -55,9 +55,17 @@ npm run dev
 
 ## Authentication
 
-页面没有账号密码登录。请将根目录 `.deskverify/demo-token.txt` 中的本地演示 JWT，
-或由当前后端信任的身份系统签发的 JWT，粘贴到“Java 访问令牌”输入框。
-演示身份是 Acme 客户；评测与知识库管理需要后端授权的租户管理员身份。
+页面默认使用邮箱密码登录。演示账号密码均为 `Demo123!`：
+
+| 账号 | 角色 | 用途 |
+| --- | --- | --- |
+| `customer@acme.test` | CUSTOMER | 客户对话、工单 |
+| `agent@acme.test` | SUPPORT_AGENT | 客服工单处理 |
+| `admin@acme.test` | TENANT_ADMIN | 知识库与评测 |
+
+登录后访问令牌默认 15 分钟，刷新令牌 7 天；前端会在 401 时自动轮换刷新令牌并重试一次。
+根目录 `.deskverify/demo-token.txt` 中的兼容 JWT，或企业 IdP 签发的 JWT，可通过登录页
+“使用外部 JWT”入口继续使用。评测与知识库管理仍要求租户管理员身份。
 
 ## Tests
 

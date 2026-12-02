@@ -1466,3 +1466,138 @@ a { color: inherit; }
     animation-duration: 0.01ms !important;
   }
 }
+
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 18px;
+  overflow-y: auto;
+  background:
+    radial-gradient(900px 500px at 20% 0%, rgba(111, 120, 247, 0.16), transparent 62%),
+    linear-gradient(180deg, #0b0c0f 0%, #0d0f14 100%);
+}
+
+.auth-card {
+  width: min(440px, 100%);
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.auth-card h1 {
+  margin: 8px 0 10px;
+  font-size: 27px;
+  letter-spacing: -0.02em;
+}
+
+.auth-lede {
+  margin: 0 0 22px;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.auth-form {
+  display: grid;
+  gap: 14px;
+}
+
+.auth-form label,
+.auth-external label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.auth-form label small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.auth-form button[type="submit"] {
+  margin-top: 4px;
+}
+
+.auth-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(241, 107, 118, 0.35);
+  border-radius: var(--radius-sm);
+  background: var(--red-soft);
+  color: #ffb4ba;
+  font-size: 13px;
+}
+
+.auth-link {
+  min-height: 0;
+  margin-top: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.auth-link:hover:not(:disabled) {
+  background: none;
+  box-shadow: none;
+  text-decoration: underline;
+}
+
+.auth-external {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.auth-hint {
+  margin: 20px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.session-identity {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.session-identity div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.session-identity span {
+  color: var(--muted);
+}
+
+.session-identity strong {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .auth-card {
+    padding: 24px 20px;
+  }
+}

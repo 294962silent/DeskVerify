@@ -77,7 +77,7 @@ DeskVerify 企业 SaaS 智能支持平台/
 
 1. 检查 Docker 中是否已有 DeskVerify 数据卷；仅在没有旧卷时补齐本地 MySQL、Redis 和 JWT 配置；
 2. 下载并校验约 95 MB 的 BGE ONNX 模型；
-3. 生成有效期一天的 Acme 演示 JWT；
+3. 准备本地演示账号，并生成有效期一天的兼容 JWT；
 4. 启动 MySQL、Redis、Java 后端和 Vue 前端；
 5. 等待后端 Actuator 和前端 HTTP 就绪后打开浏览器。
 
@@ -89,8 +89,15 @@ Swagger：http://127.0.0.1:5173/api/java/docs 或 http://127.0.0.1:8080/docs
 健康检查：http://127.0.0.1:8080/actuator/health
 ```
 
-演示 JWT 位于 `.deskverify/demo-token.txt`，需要粘贴到页面中的“Java 访问令牌”输入框。
-该身份是 Acme 客户，可读取演示 Commerce 数据，不能执行管理员评测或知识库管理。
+页面默认使用邮箱密码登录，演示账号（密码均为 `Demo123!`）：
+
+| 账号 | 角色 | 用途 |
+| --- | --- | --- |
+| `customer@acme.test` | CUSTOMER | 客户对话、工单 |
+| `agent@acme.test` | SUPPORT_AGENT | 客服工单处理 |
+| `admin@acme.test` | TENANT_ADMIN | 知识库与评测 |
+
+`.deskverify/demo-token.txt` 中的兼容 JWT 仍可在登录页“使用外部 JWT”入口使用，便于调试或接入企业 IdP。
 
 停止服务：
 
@@ -132,6 +139,10 @@ OpenCode Go 密钥不是原生 DeepSeek 密钥，不能用于客服对话。
 | 方法 | 接口 | 说明 |
 | --- | --- | --- |
 | GET | `/actuator/health` | 无需 JWT 的启动健康检查 |
+| POST | `/api/v1/auth/login` | 邮箱密码登录，返回访问令牌和刷新令牌 |
+| POST | `/api/v1/auth/refresh` | 轮换刷新令牌 |
+| POST | `/api/v1/auth/logout` | 撤销刷新令牌 |
+| GET | `/api/v1/auth/me` | 当前用户、租户、角色和客户范围 |
 | POST | `/chat` | 多 Agent 智能对话 |
 | POST | `/search` | 知识库检索 |
 | POST | `/knowledge/add` | 添加知识库文档 |

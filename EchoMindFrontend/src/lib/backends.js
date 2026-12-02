@@ -54,6 +54,10 @@ export async function requestHealth(type, settings) {
   return requestJson(type, backendMeta(type, settings).baseUrl, '/health')
 }
 
+export async function requestMe(type, settings) {
+  return requestJson(type, backendMeta(type, settings).baseUrl, '/api/v1/auth/me')
+}
+
 export async function requestMonitor(type, settings) {
   return requestJson(type, backendMeta(type, settings).baseUrl, '/monitor')
 }

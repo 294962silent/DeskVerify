@@ -4,7 +4,8 @@ public enum RateLimitEndpoint {
     CHAT("chat"),
     SEARCH("search"),
     CHAT_USER("chat-user"),
-    CHAT_DAILY("chat-daily");
+    CHAT_DAILY("chat-daily"),
+    AUTH_LOGIN("auth-login");
 
     private final String key;
 

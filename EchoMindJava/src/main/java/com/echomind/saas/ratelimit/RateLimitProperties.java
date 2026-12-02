@@ -17,6 +17,7 @@ public class RateLimitProperties {
     private Quota search = new Quota(120, Duration.ofMinutes(1));
     private Quota chatUser = new Quota(10, Duration.ofMinutes(1));
     private Quota chatDaily = new Quota(100, Duration.ofDays(1));
+    private Quota authLogin = new Quota(10, Duration.ofMinutes(1));
     private Map<String, Quota> tenantChat = new HashMap<>();
     private Map<String, Quota> tenantSearch = new HashMap<>();
     private Breaker breaker = new Breaker();
@@ -27,6 +28,7 @@ public class RateLimitProperties {
         requireQuota(search, "search");
         requireQuota(chatUser, "chat-user");
         requireQuota(chatDaily, "chat-daily");
+        requireQuota(authLogin, "auth-login");
         if (tenantChat != null) {
             tenantChat.forEach((tenantId, quota) -> requireQuota(quota, "tenant-chat." + tenantId));
         }
@@ -64,7 +66,7 @@ public class RateLimitProperties {
         Quota override = switch (endpoint) {
             case CHAT -> tenantChat == null ? null : tenantChat.get(tenantId);
             case SEARCH -> tenantSearch == null ? null : tenantSearch.get(tenantId);
-            case CHAT_USER, CHAT_DAILY -> null;
+            case CHAT_USER, CHAT_DAILY, AUTH_LOGIN -> null;
         };
         if (override != null) {
             return override;
@@ -74,6 +76,7 @@ public class RateLimitProperties {
             case SEARCH -> search;
             case CHAT_USER -> chatUser;
             case CHAT_DAILY -> chatDaily;
+            case AUTH_LOGIN -> authLogin;
         };
     }
 
@@ -154,6 +157,14 @@ public class RateLimitProperties {
 
     public void setChatDaily(Quota chatDaily) {
         this.chatDaily = chatDaily;
+    }
+
+    public Quota getAuthLogin() {
+        return authLogin;
+    }
+
+    public void setAuthLogin(Quota authLogin) {
+        this.authLogin = authLogin;
     }
 
     public Map<String, Quota> getTenantChat() {

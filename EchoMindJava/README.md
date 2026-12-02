@@ -60,12 +60,15 @@ POST /chat
 
 ## 主要接口
 
-除 Actuator `/actuator/health` 和 API 文档入口外，下列业务接口要求有效 Bearer JWT，
-且后端仍会校验租户成员关系、客户范围和角色。默认 Acme 演示会话是普通客户身份；
-它不能执行知识发布或管理员评测。`/health` 是要求认证的兼容接口。
+除 Actuator、API 文档入口和 `/api/v1/auth/login`、`/refresh`、`/logout` 外，下列业务接口要求有效 Bearer JWT，且后端仍会校验租户成员关系、客户范围和角色。`/api/v1/auth/me` 需要登录。
+默认 Acme 演示会话是普通客户身份；它不能执行知识发布或管理员评测。`/health` 是要求认证的兼容接口。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| POST | `/api/v1/auth/login` | 邮箱密码登录，返回访问令牌和刷新令牌 |
+| POST | `/api/v1/auth/refresh` | 轮换刷新令牌 |
+| POST | `/api/v1/auth/logout` | 撤销刷新令牌 |
+| GET | `/api/v1/auth/me` | 当前用户、租户、角色和客户范围 |
 | POST | `/chat` | 对话，响应包含 `citations` 和 `retrieval_degraded_modes` |
 | POST | `/api/v1/knowledge/search` | 租户与 ACL 范围内的版本化知识检索 |
 | GET | `/api/v1/commerce/customers/{customerId}` | 客户、订阅、订单和发票 |

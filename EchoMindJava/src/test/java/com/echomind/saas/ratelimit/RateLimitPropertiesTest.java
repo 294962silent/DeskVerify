@@ -21,6 +21,10 @@ class RateLimitPropertiesTest {
                 .isEqualTo(100);
         assertThat(properties.quotaFor(RateLimitEndpoint.CHAT_DAILY, "tenant-a:user-a").getWindow())
                 .isEqualTo(Duration.ofDays(1));
+        assertThat(properties.quotaFor(RateLimitEndpoint.AUTH_LOGIN, "a@b.test|127.0.0.1").getLimit())
+                .isEqualTo(10);
+        assertThat(properties.quotaFor(RateLimitEndpoint.AUTH_LOGIN, "a@b.test|127.0.0.1").getWindow())
+                .isEqualTo(Duration.ofMinutes(1));
         assertThat(properties.quotaFor(RateLimitEndpoint.CHAT, "tenant-a").getWindow())
                 .isEqualTo(Duration.ofMinutes(1));
     }

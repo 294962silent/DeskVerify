@@ -79,7 +79,7 @@ class CommerceDemoProfileIntegrationTest {
         assertThat(environment.getActiveProfiles()).contains("anthropic", "demo");
         assertThat(flywayProperties.getLocations())
                 .containsExactly("classpath:db/migration", "classpath:db/demo");
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("100");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("101");
 
         List<String> tenants = List.of("acme", "globex", "initech");
         for (String tenant : tenants) {

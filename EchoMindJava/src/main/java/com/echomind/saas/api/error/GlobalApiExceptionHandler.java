@@ -1,6 +1,9 @@
 package com.echomind.saas.api.error;
 
+import com.echomind.saas.identity.application.InvalidCredentialsException;
+import com.echomind.saas.identity.application.InvalidRefreshTokenException;
 import com.echomind.saas.identity.application.TenantAccessDeniedException;
+import com.echomind.saas.identity.application.TenantSelectionRequiredException;
 import com.echomind.saas.platform.idempotency.IdempotencyConflictException;
 import com.echomind.saas.rag.application.EmbeddingUnavailableException;
 import com.echomind.saas.ratelimit.RateLimitDecision;
@@ -44,6 +47,33 @@ public final class GlobalApiExceptionHandler {
         logDiagnostic(request, exception);
         return response(HttpStatus.FORBIDDEN, ErrorCode.TENANT_ACCESS_DENIED,
                 "tenant access denied", request, false);
+    }
+
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ApiErrorResponse> invalidCredentials(
+            InvalidCredentialsException exception,
+            HttpServletRequest request) {
+        logDiagnostic(request, exception);
+        return response(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_CREDENTIALS,
+                "invalid credentials", request, false);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ResponseEntity<ApiErrorResponse> invalidRefreshToken(
+            InvalidRefreshTokenException exception,
+            HttpServletRequest request) {
+        logDiagnostic(request, exception);
+        return response(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_REFRESH_TOKEN,
+                "invalid refresh token", request, false);
+    }
+
+    @ExceptionHandler(TenantSelectionRequiredException.class)
+    ResponseEntity<ApiErrorResponse> tenantSelectionRequired(
+            TenantSelectionRequiredException exception,
+            HttpServletRequest request) {
+        logDiagnostic(request, exception);
+        return response(HttpStatus.BAD_REQUEST, ErrorCode.TENANT_SELECTION_REQUIRED,
+                "tenant selection required", request, false);
     }
 
     @ExceptionHandler(IdempotencyConflictException.class)

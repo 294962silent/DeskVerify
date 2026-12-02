@@ -1,5 +1,12 @@
 <template>
-  <main :class="['app-shell', `app-shell-${activeView}`]">
+  <LoginPanel
+    v-if="authState !== 'authenticated'"
+    :loading="authState === 'loading'"
+    :error="authError"
+    @authenticated="handleAuthenticated"
+    @external-token="handleExternalToken"
+  />
+  <main v-else :class="['app-shell', `app-shell-${activeView}`]">
     <header class="topbar">
       <a class="brand" href="#" aria-label="DeskVerify 首页" @click.prevent="activeView = 'chat'">
         <span class="brand-mark">E</span>
@@ -19,7 +26,11 @@
           {{ currentBackend.label }}
         </span>
         <a class="docs-link" :href="docsUrl" target="_blank" rel="noreferrer">API 文档</a>
-        <button class="avatar-button" title="当前用户">{{ userInitial }}</button>
+        <button
+          class="avatar-button"
+          :title="`${authSession?.user?.displayName || '当前用户'} · 点击退出登录`"
+          @click="logout"
+        >{{ userInitial }}</button>
       </div>
     </header>
 
@@ -156,14 +167,20 @@
                 <span class="status-copy" :class="healthOk ? 'success' : 'muted'">{{ healthLabel }}</span>
               </div>
 
-              <label>
-                <span>用户 ID</span>
-                <input v-model="settings.userId" @change="persist" placeholder="u1001" />
-              </label>
-              <label>
-                <span>Java 访问令牌</span>
-                <input v-model="accessTokenInput" type="password" autocomplete="off" @change="applyAccessToken" placeholder="仅在当前浏览器会话中使用" />
-              </label>
+              <div class="session-identity">
+                <div>
+                  <span>当前账号</span>
+                  <strong>{{ authSession?.user?.displayName || '-' }}</strong>
+                </div>
+                <div>
+                  <span>租户</span>
+                  <strong>{{ authSession?.tenant?.displayName || '-' }}</strong>
+                </div>
+                <div>
+                  <span>角色</span>
+                  <strong>{{ authSession?.roles?.join(' · ') || '-' }}</strong>
+                </div>
+              </div>
               <label>
                 <span>会话 ID</span>
                 <input v-model="settings.conversationId" @change="persist" placeholder="自动生成" />
@@ -171,6 +188,7 @@
               <div class="side-actions">
                 <button @click="checkHealth">检查连接</button>
                 <button class="quiet-button" @click="refreshConsole">刷新</button>
+                <button class="quiet-button" @click="logout">退出登录</button>
               </div>
             </section>
 
@@ -479,6 +497,7 @@ import {
   requestGoldenRagMarkdown,
   requestHealth,
   requestKnowledgeStats,
+  requestMe,
   requestMonitor,
   requestSearch,
   requestToolTrace,
@@ -494,15 +513,25 @@ import {
   DEFAULT_GOLDEN_DATASET,
   normalizeGoldenRagReport
 } from './lib/goldenEvaluation.js'
-import { getAccessToken, saveAccessToken } from './lib/auth.js'
+import {
+  clearSession,
+  configureAuth,
+  getAccessToken,
+  getRefreshToken,
+  logoutSession,
+  saveAccessToken
+} from './lib/auth.js'
 import { createEvaluationSession } from './lib/evaluationSession.js'
 import { resolveSessionCustomerId, resolveSessionRoles } from './lib/tickets.js'
+import LoginPanel from './components/LoginPanel.vue'
 import TicketPanel from './components/TicketPanel.vue'
 import RagPanel from './components/RagPanel.vue'
 
 const settings = reactive(createInitialSettings())
 const accessToken = ref(getAccessToken())
-const accessTokenInput = ref(accessToken.value)
+const authSession = ref(null)
+const authState = ref('loading')
+const authError = ref('')
 const activeView = ref('chat')
 const messages = ref([])
 const draft = ref('')
@@ -536,20 +565,26 @@ const { data: evalData, job: evalJob, error: evalError, submitting: evaluationBu
 
 const currentBackend = computed(() => backendMeta(settings.backend, settings))
 const ticketCustomerId = computed(() =>
-  resolveSessionCustomerId(
+  authSession.value?.customerIds?.[0]
+  || resolveSessionCustomerId(
     accessToken.value,
     import.meta.env.VITE_ECHOMIND_CUSTOMER_ID || 'customer-001'
   ))
 const ticketRoles = computed(() =>
-  resolveSessionRoles(
-    accessToken.value,
-    String(import.meta.env.VITE_ECHOMIND_ROLES || '')
-      .split(',')
-      .map((role) => role.trim())
-      .filter(Boolean)
-  ))
+  authSession.value?.roles?.length
+    ? authSession.value.roles
+    : resolveSessionRoles(
+      accessToken.value,
+      String(import.meta.env.VITE_ECHOMIND_ROLES || '')
+        .split(',')
+        .map((role) => role.trim())
+        .filter(Boolean)
+    ))
 const docsUrl = computed(() => `${currentBackend.value.baseUrl}/docs`)
-const userInitial = computed(() => (settings.userId || 'U').slice(0, 1).toUpperCase())
+const userInitial = computed(() => {
+  const name = authSession.value?.user?.displayName || settings.userId || 'U'
+  return name.slice(0, 1).toUpperCase()
+})
 const activeAlerts = computed(() => monitorData.value.active_alerts || [])
 const agentCount = computed(() => Object.keys(monitorData.value.agent_stats || {}).length)
 const totalRequests = computed(() => Object.values(monitorData.value.agent_stats || {}).reduce((sum, item) => sum + Number(item.total || 0), 0))
@@ -563,8 +598,9 @@ const goldenReport = computed(() => normalizeGoldenRagReport(evalData.value))
 
 watch(() => settings.conversationId, persist)
 watch(accessToken, (token) => evaluation.refresh(Boolean(token)), { immediate: true, flush: 'sync' })
-onMounted(() => {
-  refreshConsole()
+onMounted(async () => {
+  await restoreSession()
+  await nextTick()
   updateSidebarHeight()
   if (typeof ResizeObserver !== 'undefined') {
     sidebarObserver = new ResizeObserver(updateSidebarHeight)
@@ -581,13 +617,102 @@ onBeforeUnmount(() => {
 
 function persist() { saveSettings(settings) }
 
-function applyAccessToken() {
-  saveAccessToken(accessTokenInput.value)
-  accessTokenInput.value = getAccessToken()
-  accessToken.value = accessTokenInput.value
-  healthOk.value = false
-  healthLabel.value = '未检查'
-  refreshConsole()
+async function restoreSession() {
+  configureAuth({
+    baseUrl: backendMeta(settings.backend, settings).baseUrl,
+    onExpired: handleSessionExpired,
+    onRefreshed: () => { accessToken.value = getAccessToken() }
+  })
+  if (!getAccessToken() && !getRefreshToken()) {
+    authState.value = 'anonymous'
+    return
+  }
+  try {
+    const profile = await requestMe(settings.backend, settings)
+    applyProfile(profile)
+    authState.value = 'authenticated'
+    await refreshConsole()
+  } catch {
+    clearSession()
+    authSession.value = null
+    accessToken.value = ''
+    authState.value = 'anonymous'
+  }
+}
+
+function applyProfile(profile) {
+  authSession.value = normalizeSession(profile)
+  settings.userId = authSession.value.user.id || settings.userId
+  accessToken.value = getAccessToken()
+  persist()
+}
+
+async function handleAuthenticated(session) {
+  saveAccessToken(session.access_token || session.accessToken || getAccessToken())
+  authError.value = ''
+  applyProfile(session)
+  authState.value = 'authenticated'
+  await nextTick()
+  updateSidebarHeight()
+  await refreshConsole()
+}
+
+async function handleExternalToken(token) {
+  saveAccessToken(token)
+  accessToken.value = getAccessToken()
+  authError.value = ''
+  try {
+    const profile = await requestMe(settings.backend, settings)
+    applyProfile(profile)
+    authState.value = 'authenticated'
+    await nextTick()
+    updateSidebarHeight()
+    await refreshConsole()
+  } catch {
+    clearSession()
+    authSession.value = null
+    accessToken.value = ''
+    authState.value = 'anonymous'
+    authError.value = '外部 JWT 无效或已过期。'
+  }
+}
+
+async function logout() {
+  await logoutSession()
+  settings.conversationId = ''
+  persist()
+  activeView.value = 'chat'
+  handleSessionExpired()
+  authError.value = ''
+}
+
+function handleSessionExpired() {
+  clearSession()
+  authSession.value = null
+  accessToken.value = ''
+  messages.value = []
+  lastResponse.value = null
+  lastTrace.value = null
+  authState.value = 'anonymous'
+  authError.value = '会话已过期，请重新登录。'
+}
+
+function normalizeSession(profile) {
+  const user = profile?.user || {}
+  const tenant = profile?.tenant || {}
+  return {
+    user: {
+      id: user.id || '',
+      email: user.email || '',
+      displayName: user.display_name || user.displayName || user.email || ''
+    },
+    tenant: {
+      id: tenant.id || '',
+      displayName: tenant.display_name || tenant.displayName || tenant.id || ''
+    },
+    roles: Array.isArray(profile?.roles) ? profile.roles : [],
+    customerIds: profile?.customer_ids || profile?.customerIds || []
+  }
 }
 
 function updateSidebarHeight() {
